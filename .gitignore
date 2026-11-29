@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+# Run summary and local previews (python run.py --local-dir local-data)
+output/
+local-data/
+# Dashboard lookups from the MLB Stats API; rebuilt on demand
+dashboard/cache/

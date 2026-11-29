@@ -15,7 +15,7 @@ concurrency:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 350  # GitHub's limit is 360; the pitch backfill needs long runs
     env:
       HF_REPO_ID: ${{ vars.HF_REPO_ID }}
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -25,7 +25,8 @@ jobs:
       GAME_TYPES: "R,F,D,L,W,C,P,A,E"
       REFRESH_DAYS: "7"
       CHECKPOINT_GAMES: "100"
-      MAX_RUN_MINUTES: "150"
+      MAX_RUN_MINUTES: "330"
+      PITCHES: "1"
       HF_HUB_DOWNLOAD_TIMEOUT: "120"
     steps:
       - uses: actions/checkout@v4
