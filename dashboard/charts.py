@@ -4,68 +4,106 @@ import pandas as pd
 import plotly.graph_objects as go
 import plotly.express as px
 
-from dashboard.ui import ACCENT, INK, MUTED, LINE, GRID, BAD, BLUE, WARN, fmt
+from dashboard.ui import ACCENT, INK, MUTED, LINE, GRID, BAD, BLUE, WARN, fmt, rank_color
 from dashboard.glossary import METRICS, label, code, direction
 from dashboard.metrics import percentile_rank
 
 
+SYSTEM = "-apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, 'Segoe UI', sans-serif"
+HAIRLINE = "#c7c7cc"
+
+
 def style(fig, height=370):
-    fig.update_layout(template="plotly_white", height=height, paper_bgcolor="rgba(0,0,0,0)",
-                      plot_bgcolor="rgba(0,0,0,0)", font=dict(family="IBM Plex Sans, Segoe UI, sans-serif", color=INK, size=12),
-                      margin=dict(l=15, r=20, t=35, b=30),
-                      legend=dict(orientation="h", y=-.2, x=0, title=None),
-                      hoverlabel=dict(bgcolor=INK, font_color="#ffffff"),
+    """The one look for every chart: system font, hairline grid, rounded bars, soft hover card, legend above."""
+    fig.update_layout(template="plotly_white", height=height, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+                      font=dict(family=SYSTEM, color=INK, size=12), margin=dict(l=14, r=18, t=30, b=26),
+                      legend=dict(orientation="h", y=-.2, x=0, title=None, font=dict(size=12, color=INK)),
+                      hoverlabel=dict(bgcolor="rgba(28,28,30,.94)", font=dict(color="#ffffff", family=SYSTEM, size=12), bordercolor="rgba(0,0,0,0)"),
                       colorway=[ACCENT, BAD, BLUE, WARN], hovermode="closest")
-    fig.update_xaxes(showgrid=False, zeroline=False, automargin=True, linecolor=LINE, tickfont_color=MUTED)
-    fig.update_yaxes(gridcolor=GRID, zeroline=False, automargin=True, tickfont_color=MUTED)
+    fig.update_xaxes(showgrid=False, zeroline=False, automargin=True, linecolor=LINE, tickfont=dict(color=MUTED, size=11), title_font=dict(color=MUTED, size=12))
+    fig.update_yaxes(gridcolor=GRID, gridwidth=1, zeroline=False, automargin=True, tickfont=dict(color=MUTED, size=11), title_font=dict(color=MUTED, size=12))
+    fig.update_traces(marker_cornerradius=6, selector=dict(type="bar"))
     return fig
 
 
-def scatter_field(table, kind, selected=None):
-    x, y = ("K_pct", "ISO") if kind == "batting" else ("BB_pct", "K_pct")
+def rank_bars(measures):
+    """Rank among peers, one row per measure: a thin track, a bar to the rank, the rank in a dot, and the value beside it.
+
+    `measures` has measure, value (text), rank (0-100, 100 best) and peers. The line at 50 is the average. One diverging
+    scale, orange below it and blue above, and the number is always printed, so colour is never the only signal.
+    """
+    data = measures.dropna(subset=["rank"]).reset_index(drop=True)
+    fig = go.Figure()
+    if data.empty:
+        return style(fig, 120)
+    names, rank = list(data["measure"]), data["rank"].to_numpy()
+    colors = [rank_color(r) for r in rank]
+    thin = .26
+    fig.add_shape(type="line", x0=50, x1=50, y0=-.5, y1=len(data) - .5, line=dict(color=HAIRLINE, width=1), layer="below")
+    fig.add_trace(go.Bar(y=names, x=[100] * len(data), orientation="h", width=thin, marker=dict(color="rgba(118,118,128,.14)", cornerradius=5), hoverinfo="skip", showlegend=False))
+    fig.add_trace(go.Bar(y=names, x=rank, orientation="h", width=thin, marker=dict(color=colors, cornerradius=5), showlegend=False,
+                         customdata=np.c_[data["value"], data["peers"]],
+                         hovertemplate="<b>%{y}</b> %{customdata[0]}<br>better than %{x:.0f}% of %{customdata[1]} peers<extra></extra>"))
+    fig.add_trace(go.Scatter(x=rank, y=names, mode="markers+text", showlegend=False, hoverinfo="skip", text=[f"{r:.0f}" for r in rank],
+                             textfont=dict(size=11, color=["#ffffff" if r >= 70 else INK for r in rank]),
+                             marker=dict(size=27, color=colors, line=dict(width=2, color="#ffffff"))))
+    fig.add_trace(go.Scatter(x=[113] * len(data), y=names, mode="text", text=list(data["value"]), textposition="middle right", showlegend=False,
+                             hoverinfo="skip", textfont=dict(size=12, color=INK)))
+    fig.update_layout(barmode="overlay", bargap=0)
+    fig.update_xaxes(range=[-9, 172], tickvals=[0, 50, 100], title="Rank among peers · 100 is best", showgrid=False, zeroline=False)
+    fig.update_yaxes(autorange="reversed", showgrid=False, tickfont=dict(size=12, color=INK))
+    return style(fig, 40 + 40 * len(data)).update_layout(margin=dict(t=8, b=44))
+
+
+SAMPLE_RAMP = [[0, "#cde2fb"], [1, "#104281"]]  # one hue, light to dark: more playing time is darker
+
+
+def explorer(table, x, y, kind, selected=None, invert_y=False, height=440):
+    """One dot per player for any two measures: size and colour are playing time, the lines are the middle of the group.
+
+    `table` is a `player_table`; `x` and `y` are its columns. `invert_y` puts the better end of a lower-is-better measure at the top.
+    """
     data = table.dropna(subset=[x, y]).copy()
     size = "PA" if kind == "batting" else "IP"
     data["Exposure"] = data[size].fillna(0).clip(lower=1)
-    fig = px.scatter(data, x=x, y=y, size="Exposure", size_max=23,
-                     hover_name="Player", hover_data={"Team": True, size: ":.1f", x: ":.1%", y: ":.3f" if kind == "batting" else ":.1%", "Exposure": False},
-                     color_discrete_sequence=[ACCENT])
-    fig.update_traces(marker=dict(opacity=.88, line=dict(width=1, color="#ffffff")))
+    fig = go.Figure(go.Scatter(
+        x=data[x], y=data[y], mode="markers", showlegend=False, customdata=np.c_[data["Player"], data["Team"], data[size]],
+        marker=dict(size=np.sqrt(data["Exposure"]) / max(np.sqrt(data["Exposure"].max()), 1) * 22 + 6, color=data["Exposure"], colorscale=SAMPLE_RAMP, opacity=.9,
+                    line=dict(width=1.5, color="#ffffff"),
+                    colorbar=dict(title=dict(text=size, side="top", font=dict(size=11, color=MUTED)), thickness=8, len=.7, tickfont=dict(size=10, color=MUTED), outlinewidth=0)),
+        hovertemplate="<b>%{customdata[0]}</b> · %{customdata[1]}<br>" + code(x) + " %{x:" + axis_format(x) + "}<br>" + code(y) + " %{y:" + axis_format(y) + "}<br>"
+                      + size + " %{customdata[2]:.0f}<extra></extra>"))
     if not data.empty:
-        fig.add_vline(x=data[x].median(), line_dash="dot", line_color=MUTED, opacity=.5)
-        fig.add_hline(y=data[y].median(), line_dash="dot", line_color=MUTED, opacity=.5)
+        fig.add_vline(x=data[x].median(), line_color=INK, line_width=1)
+        fig.add_hline(y=data[y].median(), line_color=INK, line_width=1)
     if selected is not None and "player_id" in data:
         p = data[data["player_id"].eq(selected)]
         if not p.empty:
-            fig.add_trace(go.Scatter(x=p[x], y=p[y], mode="markers", name="Selected player",
-                                     marker=dict(size=22, color="rgba(0,0,0,0)", line=dict(color=INK,width=3)),
-                                     text=p["Player"], hovertemplate="%{text}<extra></extra>"))
-    fig.update_xaxes(title="Strikeout rate · lower is better" if kind == "batting" else "Walk rate · lower is better", tickformat=".0%")
-    fig.update_yaxes(title="Power (extra bases per at-bat) · higher is better" if kind == "batting" else "Strikeout rate · higher is better",
-                     tickformat=".3f" if kind == "batting" else ".0%")
-    fig.update_layout(showlegend=False)
-    return style(fig, 405)
+            fig.add_trace(go.Scatter(x=p[x], y=p[y], mode="markers", showlegend=False, hoverinfo="skip",
+                                     marker=dict(size=26, color="rgba(0,0,0,0)", line=dict(color=INK, width=2.5))))
+    fig.update_xaxes(title=label(x), tickformat=axis_format(x), showgrid=True)
+    fig.update_yaxes(title=label(y), tickformat=axis_format(y), **({"autorange": "reversed"} if invert_y else {}))
+    return style(fig, height)
+
+
+def scatter_field(table, kind, selected=None):
+    """The default league picture: power against strikeouts for hitters, FIP against strikeout-minus-walk rate for pitchers."""
+    if kind == "batting":
+        return explorer(table, "K_pct", "ISO", kind, selected)
+    return explorer(table, "K_BB_pct", "FIP_est", kind, selected, invert_y=True)
 
 
 def percentile_bars(line, population, kind):
+    """How one player ranks on the headline measures, as `rank_bars`; returns (figure, number of measures)."""
     keys = ["OBP", "ISO", "AVG", "BB_pct", "K_pct"] if kind == "batting" else ["K_pct", "BB_pct", "K_BB_pct", "WHIP", "HR9"]
     rows = []
     for key in keys:
         if key not in population:
             continue
-        p = percentile_rank(population[key], line.get(key, np.nan), direction(key, kind) == "Lower")
-        if pd.notna(p):
-            rows.append((label(key), p, fmt(line[key], key)))
-    fig = go.Figure()
-    if rows:
-        fig.add_trace(go.Bar(y=[r[0] for r in rows], x=[100]*len(rows), orientation="h", marker_color=GRID, hoverinfo="skip", showlegend=False))
-        fig.add_trace(go.Bar(y=[r[0] for r in rows], x=[r[1] for r in rows], orientation="h", marker_color=ACCENT,
-                             text=[f"{r[1]:.0f} · {r[2]}" for r in rows], textposition="outside", cliponaxis=False,
-                             hovertemplate="%{y}: better than %{x:.0f}% of peers<extra></extra>", showlegend=False))
-        fig.add_vline(x=50, line_color=MUTED, line_dash="dot")
-    fig.update_layout(barmode="overlay", bargap=.55)
-    fig.update_xaxes(range=[0, 125], tickvals=[0, 25, 50, 75, 100], title="Rank among peers · 50 is average")
-    fig.update_yaxes(autorange="reversed", showgrid=False)
-    return style(fig, 330), len(rows)
+        rank = percentile_rank(population[key], line.get(key, np.nan), direction(key, kind) == "Lower")
+        if pd.notna(rank):
+            rows.append({"measure": label(key), "value": fmt(line[key], key), "rank": rank, "peers": int(population[key].notna().sum())})
+    return rank_bars(pd.DataFrame(rows, columns=["measure", "value", "rank", "peers"])), len(rows)
 
 
 def trend(rolling, metric, baseline=None, name="Player"):
@@ -131,21 +169,23 @@ def axis_format(key):
 def distribution(values, key, mark=None, mark_name=""):
     """Where a group of players sits on one metric, with the middle marked and one player if given."""
     data = pd.to_numeric(values, errors="coerce").dropna()
-    fig = go.Figure(go.Histogram(x=data, nbinsx=24, marker=dict(color=ACCENT, line=dict(color="#ffffff", width=1)),
-                                 hovertemplate="%{x}<br>%{y} players<extra></extra>"))
+    counts, edges = np.histogram(data, bins=24) if len(data) else (np.array([]), np.array([0, 1]))
+    middles = (edges[:-1] + edges[1:]) / 2
+    fig = go.Figure(go.Bar(x=middles, y=counts, width=(edges[1] - edges[0]) * .86, marker=dict(color=ACCENT, cornerradius=5),
+                           customdata=np.c_[edges[:-1], edges[1:]], hovertemplate="%{customdata[0]:.3g} to %{customdata[1]:.3g}<br>%{y} players<extra></extra>"))
     if not data.empty:
-        fig.add_vline(x=data.median(), line_dash="dot", line_color=INK, annotation_text=f"Middle {fmt(data.median(), key)}",
-                      annotation_position="top left", annotation_font_color=INK)
+        fig.add_vline(x=data.median(), line_color=INK, line_width=1.5, annotation_text=f"Middle {fmt(data.median(), key)}",
+                      annotation_position="top left", annotation_font=dict(color=INK, size=11))
     if mark is not None and pd.notna(mark):
         fig.add_vline(x=mark, line_color=BAD, line_width=3, annotation_text=mark_name,
-                      annotation_position="top right", annotation_font_color=BAD)
+                      annotation_position="top right", annotation_font=dict(color=INK, size=11))
     fig.update_xaxes(title=label(key), tickformat=axis_format(key))
     fig.update_yaxes(title="Players")
     return style(fig, 330)
 
 
 def month_bars(table, key, title, pattern=".2f"):
-    fig = go.Figure(go.Bar(x=table["Month"], y=table[key], marker_color=ACCENT, cliponaxis=False, textposition="outside",
+    fig = go.Figure(go.Bar(x=table["Month"], y=table[key], marker_color=ACCENT, width=.3, cliponaxis=False, textposition="outside",
                            text=[format(v, pattern) if pd.notna(v) else "" for v in table[key]],
                            hovertemplate="%{x}<br>" + title + ": %{text}<extra></extra>"))
     fig.update_xaxes(title=None, type="category")
@@ -177,11 +217,36 @@ def team_quadrant(teams):
         customdata=np.stack([data["Team"], data["W"], data["L"]], axis=-1),
         hovertemplate="%{customdata[0]} · %{customdata[1]}–%{customdata[2]}<br>Scores %{x:.2f} a game<br>Allows %{y:.2f} a game<extra></extra>"))
     if not data.empty:
-        fig.add_vline(x=data["RS"].sum() / data["Games"].sum(), line_dash="dot", line_color=MUTED, opacity=.6)
-        fig.add_hline(y=data["RA"].sum() / data["Games"].sum(), line_dash="dot", line_color=MUTED, opacity=.6)
+        fig.add_vline(x=data["RS"].sum() / data["Games"].sum(), line_color=HAIRLINE, line_width=1)
+        fig.add_hline(y=data["RA"].sum() / data["Games"].sum(), line_color=HAIRLINE, line_width=1)
     fig.update_xaxes(title="Runs scored per game · right is better", tickformat=".1f")
     fig.update_yaxes(title="Runs allowed per game · up is better", tickformat=".1f", autorange="reversed")
     return style(fig, 400)
+
+
+LEVEL_COLOR = {"ROK": "#8d978f", "CPX": "#8d978f", "A": "#1baf7a", "A+": "#2a78d6", "AA": "#eda100", "AAA": "#eb6834", "MLB": "#6250d6"}  # one colour per level, fixed
+
+
+def growth_line(rows, key, kind):
+    """One measure across a career, a dot per season and level coloured by level, joined in time order, with the move labelled."""
+    data = rows.dropna(subset=[key]).reset_index(drop=True)
+    labels = [f"{r.Season} {r.Level}" for r in data.itertuples()]
+    fig = go.Figure(go.Scatter(x=labels, y=data[key], mode="lines", line=dict(width=2, color=HAIRLINE), hoverinfo="skip", showlegend=False))
+    for level in [l for l in LEVEL_COLOR if (data["Level"] == l).any()]:
+        part = data[data["Level"] == level]
+        fig.add_trace(go.Scatter(x=[f"{r.Season} {r.Level}" for r in part.itertuples()], y=part[key], mode="markers", name=level, marker=dict(size=13, color=LEVEL_COLOR[level], line=dict(width=2, color="#ffffff")),
+                                 customdata=np.c_[part["Team"], part.get("PA", part.get("IP"))], hovertemplate="<b>%{y}</b><br>%{x} · %{customdata[0]}<br>%{customdata[1]:.0f} " + ("PA" if kind == "batting" else "IP") + "<extra></extra>"))
+    wanted = direction(key, kind)
+    for i in range(1, len(data)):
+        gap = data[key].iloc[i] - data[key].iloc[i - 1]
+        if pd.isna(gap) or fmt(abs(gap), key) == fmt(0, key):
+            continue
+        good = wanted in ("Higher", "Lower") and (gap > 0) == (wanted == "Higher")
+        fig.add_annotation(x=labels[i], y=data[key].iloc[i], text=f"{'+' if gap > 0 else '−'}{fmt(abs(gap), key)}", yshift=20, showarrow=False,
+                           font=dict(size=11, color="#0a5bd6" if good else "#b25e00" if wanted in ("Higher", "Lower") else MUTED))
+    fig.update_xaxes(title=None, type="category")
+    fig.update_yaxes(title=label(key), tickformat=axis_format(key))
+    return style(fig, 360)
 
 
 def season_line(path):
@@ -189,10 +254,10 @@ def season_line(path):
     ahead = path.empty or path["Over"].iloc[-1] >= 0
     fig = go.Figure(go.Scatter(
         x=path["Game"], y=path["Over"], mode="lines", line=dict(color=ACCENT if ahead else BAD, width=2.5, shape="hv"),
-        fill="tozeroy", fillcolor="rgba(20,122,75,.10)" if ahead else "rgba(224,104,45,.10)",
+        fill="tozeroy", fillcolor="rgba(0,122,255,.10)" if ahead else "rgba(255,149,0,.12)",
         customdata=np.stack([path["game_date"].dt.strftime("%d %b %Y"), path["result"], path["opponent_name"].fillna("?")], axis=-1),
         hovertemplate="Game %{x} · %{customdata[0]}<br>%{customdata[1]} vs %{customdata[2]}<br>%{y:+d} against .500<extra></extra>"))
-    fig.add_hline(y=0, line_color=MUTED)
+    fig.add_hline(y=0, line_color=HAIRLINE, line_width=1)
     fig.update_xaxes(title="Games played")
     fig.update_yaxes(title="Wins minus losses", tickformat="+d")
     return style(fig, 320)
@@ -203,7 +268,7 @@ def load_bars(table, size, rate, league_rate, kind, top=12):
     data = table.dropna(subset=[size]).nlargest(top, size).iloc[::-1]
     higher = direction(rate, kind) == "Higher"
     colors = [MUTED if pd.isna(v) or pd.isna(league_rate) else ACCENT if (v >= league_rate) == higher else BAD for v in data[rate]]
-    fig = go.Figure(go.Bar(y=data["Player"], x=data[size], orientation="h", marker_color=colors, cliponaxis=False,
+    fig = go.Figure(go.Bar(y=data["Player"], x=data[size], orientation="h", marker_color=colors, width=.5, cliponaxis=False,
                            text=[fmt(v, rate) for v in data[rate]], textposition="outside",
                            hovertemplate="%{y}<br>" + label(size) + ": %{x:,.0f}<br>" + code(rate) + ": %{text}<extra></extra>"))
     fig.update_xaxes(title=label(size))
@@ -225,12 +290,12 @@ def out_shares(line, kind):
 def out_mix(rows, kind):
     """Stacked shares of ground, fly, line and pop outs for each (name, shares) row."""
     fig = go.Figure()
-    for index, ((_, name), color) in enumerate(zip(OUT_TYPES[kind], (ACCENT, BLUE, WARN, MUTED))):
+    for index, ((_, name), color) in enumerate(zip(OUT_TYPES[kind], ("#2a78d6", "#1baf7a", "#eb6834", "#eda100"))):  # ground, fly, line, pop
         shares = [share[index] for _, share in rows]
-        fig.add_trace(go.Bar(y=[n for n, _ in rows], x=shares, orientation="h", name=name, marker_color=color,
-                             text=[f"{s:.0%}" for s in shares], textposition="inside", insidetextanchor="middle",
-                             textfont=dict(color="#ffffff"), hovertemplate="%{y}<br>" + name + " outs: %{x:.0%}<extra></extra>"))
-    fig.update_layout(barmode="stack", bargap=.4, legend_traceorder="normal")
+        fig.add_trace(go.Bar(y=[n for n, _ in rows], x=shares, orientation="h", name=name, width=.45, marker=dict(color=color, line=dict(width=2, color="#ffffff")),
+                             text=[f"{s:.0%}" if s >= .07 else "" for s in shares], textposition="inside", insidetextanchor="middle",
+                             textfont=dict(color=INK if color == "#eda100" else "#ffffff"), hovertemplate="%{y}<br>" + name + " outs: %{x:.0%}<extra></extra>"))
+    fig.update_layout(barmode="stack", bargap=0, legend_traceorder="normal")
     fig.update_xaxes(tickformat=".0%", range=[0, 1], title=None)
     fig.update_yaxes(autorange="reversed", showgrid=False)
     return style(fig, 215)

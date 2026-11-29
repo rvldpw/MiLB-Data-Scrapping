@@ -1,7 +1,9 @@
+from html import escape
+
 import pandas as pd
 import streamlit as st
 
-from dashboard import charts, bio, news
+from dashboard import charts, bio, growth, news, scouting
 from dashboard.assets import player_photo_html
 from dashboard.context import context_note
 from dashboard.data_loader import LEVEL_LABEL
@@ -94,7 +96,7 @@ stat_cards([{"label": card_name(k), "value": fmt(line[k], k),
              "sub": f"League {fmt(cohort.get(k), k)}" if k != "IP" else "5.2 means 5 innings and 2 outs"} for k in headline])
 metric_help(headline, kind)
 
-tabs = st.tabs(["Performance", "Game log", "Breakdowns", "Compare", "News", "All metrics & report"])
+tabs = st.tabs(["Performance", "Game log", "Scouting", "Growth", "Breakdowns", "Compare", "News", "All metrics & report"])
 with tabs[0]:
     a, b = st.columns([1.5, 1], gap="large")
     with a:
@@ -185,6 +187,12 @@ with tabs[1]:
     download_button(without_internals(pdf), f"player_{pid}_{ctx.tag}_{kind}_games.csv", "Download this game log", f"games_export_{kind}")
 
 with tabs[2]:
+    scouting.render(ctx, kind, pid, pdf, src, population, line, player_bio)
+
+with tabs[3]:
+    growth.render(kind, pid, pdf, line, cohort)
+
+with tabs[4]:
     section("Breakdowns", "The same stats split by month, home or away, team or role.")
     with st.expander(f"Where this player appeared in the selected data · {len(path)} stop(s)"):
         st.dataframe(path, hide_index=True, width="stretch")
@@ -205,7 +213,7 @@ with tabs[2]:
         st.info("This data has no such split.")
     st.caption("Widen the season range in the sidebar to split by season." if not ctx.multi_season else "Splits cover every selected season.")
 
-with tabs[3]:
+with tabs[5]:
     section("Compare two players", "Any other player in this league and date range.")
     choices = population[~population["player_id"].eq(pid)]
     if choices.empty:
@@ -218,9 +226,9 @@ with tabs[3]:
         cmp_name = other_df.iloc[-1]["player_full_name"]
         vs_a, vs_b = st.columns(2)
         with vs_a:
-            st.markdown(f"<div style='display:flex;align-items:center;gap:.6rem'>{player_photo_html(pid, 44)}<b>{names[pid]}</b></div>", unsafe_allow_html=True)
+            st.markdown(f"<div style='display:flex;align-items:center;gap:.6rem'>{player_photo_html(pid, 44)}<b>{escape(str(names[pid]))}</b></div>", unsafe_allow_html=True)
         with vs_b:
-            st.markdown(f"<div style='display:flex;align-items:center;gap:.6rem'>{player_photo_html(other, 44)}<b>{cmp_name}</b></div>", unsafe_allow_html=True)
+            st.markdown(f"<div style='display:flex;align-items:center;gap:.6rem'>{player_photo_html(other, 44)}<b>{escape(str(cmp_name))}</b></div>", unsafe_allow_html=True)
         chart(charts.compare_dots(line, cmp_line, [names[pid], cmp_name], ["AVG", "OBP", "SLG"] if kind == "batting" else ["K_pct", "BB_pct", "K_BB_pct"]), "player_comparison")
         keys = ["G", "PA", "AVG", "OBP", "SLG", "OPS", "ISO", "HR", "BB_pct", "K_pct"] if kind == "batting" else ["G", "IP", "ERA", "WHIP", "K9", "BB9", "K_BB_pct", "FIP_est"]
         comparison = pd.DataFrame({"Metric": [label(k) for k in keys], f"{names[pid]} · {pid}": [fmt(line.get(k),k) for k in keys], f"{cmp_name} · {other}": [fmt(cmp_line.get(k),k) for k in keys]})
@@ -241,7 +249,7 @@ with tabs[3]:
                      column_config=metric_columns(table.columns, {"Match": st.column_config.ProgressColumn("Match", min_value=0, max_value=100, format="%d")}))
         jump_to_player(dict(zip(twins["player_id"].astype(int), twins["Player"])), f"similar_jump_{kind}", kind, "Open one of these players")
 
-with tabs[4]:
+with tabs[6]:
     section("Recent coverage", f"News search for \"{names[pid]}\", from Google News (ESPN, SB Nation, MiLB.com, local writers).")
     if st.button("Load recent news", key=f"news_lookup_{pid}"):
         with st.spinner("Searching for recent coverage…"):
@@ -251,7 +259,7 @@ with tabs[4]:
     else:
         st.caption("Click the button to search. Rookie-level players often have little coverage.")
 
-with tabs[5]:
+with tabs[7]:
     section("Full metric sheet", "Every metric, including ones with no data. Extra source columns are in the game-log download.")
     sheet = stat_sheet(line, cohort, kind)
     query = st.text_input("Find a metric", placeholder="Try walks, WHIP, power…", key=f"metric_search_{kind}")

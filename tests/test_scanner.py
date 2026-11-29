@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
+import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 import yaml
@@ -14,6 +15,7 @@ from scanner.config import Settings
 from scanner.dataset import merge_games, dataset_card
 from scanner.fetch import MLBClient, FetchError
 from scanner.game_log import parse_boxscore
+from scanner.pitches import parse_pitches
 from scanner.schema import schema_for, stats_columns
 from scanner.state import initial_state, choose_season, game_signature, needs_fetch, still_played
 from scanner.storage import LocalStore, HubStore, json_bytes, read_json, safe_path
@@ -61,6 +63,10 @@ class FakeClient:
         self.samples = samples
         self.calls = []
         self.failed = set()
+        self.feeds = {}  # game ID -> play-by-play; a game without one has no plays
+
+    def feed(self, pk):
+        return deepcopy(self.feeds.get(pk, {"gamePk": pk, "liveData": {"plays": {"allPlays": []}}}))
 
     def schedule(self, season):
         return [deepcopy(g) for g, _ in self.samples if int(g["season"]) == season]
@@ -232,7 +238,7 @@ def test_real_boxscore_uses_game_stats_and_skips_bench(tmp_path):
     result = parse_boxscore(game, box, "2026-09-13T00:00:00Z")
     store = LocalStore(tmp_path)
     store.commit(merge_games(store, [result], {}), "sample")
-    assert len(result.tables) == 4
+    assert len(result.tables) == 6  # batting, pitching and fielding for each club
     for path, rows in result.tables.items():
         table = read_table(store, path)
         kind = Path(path).stem
@@ -242,6 +248,12 @@ def test_real_boxscore_uses_game_stats_and_skips_bench(tmp_path):
         if kind == "batting":
             assert sum(r["batting_H"] for r in rows) == source["teamStats"]["batting"]["hits"]
             assert sum(r["batting_R"] for r in rows) == rows[0]["team_score"]
+            starters = [r for r in rows if r["lineup_order"] and r["lineup_order"] % 100 == 0]
+            assert sorted(r["lineup_order"] // 100 for r in starters) == list(range(1, 10))
+            assert all(r["positions_played"] for r in starters)
+        if kind == "fielding":
+            assert sum(r["fielding_PO"] for r in rows) >= 24  # the outs the club recorded, by fielder
+            assert all(r["fielding_TC"] == r["fielding_A"] + r["fielding_PO"] + r["fielding_E"] for r in rows)
         assert all(r["game_pk"] == 750975 and r["resume_date"] == "2024-08-02" for r in rows)
 
 
@@ -310,7 +322,7 @@ def test_dataset_viewer_configs_keep_schemas_separate():
     result = parse_boxscore(game, box, "now")
     frontmatter = dataset_card(result.catalog).decode().split("---")[1]
     configs = yaml.safe_load(frontmatter)["configs"]
-    assert {c["config_name"] for c in configs} == {"batting", "pitching", "league-113-batting", "league-113-pitching"}
+    assert {c["config_name"] for c in configs} == {f"{prefix}{kind}" for prefix in ("", "league-113-") for kind in ("batting", "pitching", "fielding")}
     assert all(c["data_files"][0]["path"].endswith(c["config_name"].split("-")[-1] + ".parquet") for c in configs)
 
 
@@ -462,7 +474,10 @@ def test_schedule_asks_for_and_keeps_only_configured_game_types(monkeypatch):
 def test_settings_read_levels_and_game_types_from_environment(monkeypatch):
     monkeypatch.setenv("SPORT_IDS", "12, 11")
     monkeypatch.setenv("GAME_TYPES", "w,R")
-    assert Settings.from_env().scope() == {"start_season": 2021, "sport_ids": [11, 12], "game_types": ["R", "W"]}
+    assert Settings.from_env().scope() == {"start_season": 2021, "sport_ids": [11, 12], "game_types": ["R", "W"], "pitches": True}
+    monkeypatch.setenv("PITCHES", "0")
+    assert Settings.from_env().scope()["pitches"] is False
+    monkeypatch.delenv("PITCHES")
     monkeypatch.delenv("SPORT_IDS")
     monkeypatch.delenv("GAME_TYPES")
     assert Settings.from_env() == Settings()
@@ -630,9 +645,204 @@ def test_game_waiting_to_be_resumed_next_year_keeps_its_season_open(tmp_path, mo
                                           {"date": "2027-02-10", "games": [deepcopy(suspended)]}]}
     config = Settings(sport_ids=(17,), start_season=2026)
     client = MLBClient(config)
-    monkeypatch.setattr(client, "get", lambda path, params=None: deepcopy(box if "boxscore" in path else listing))
+    monkeypatch.setattr(client, "get", lambda path, params=None: deepcopy(
+        box if "boxscore" in path else {"gamePk": 1} if "feed" in path else listing))
     store = LocalStore(tmp_path)
     assert run(config, client, store, at("2026-11-03"))["games_fetched"] == 1
     result = run(config, client, store, at("2027-01-05"))
     assert result["season"] == 2026
     assert not read_json(store, "state/index.json", {})["seasons"]["2026"]["final_complete"]
+
+
+def fixture(name):
+    return json.loads((FIXTURES / name).read_text())
+
+
+def test_real_triple_a_feed_gives_one_row_per_pitch_with_tracking_and_batted_ball():
+    game, feed = fixture("game_815486.json"), fixture("feed_815486.json")
+    [(path, rows)] = parse_pitches(game, feed, "now").items()
+    league = game["teams"]["home"]["team"]["league"]["id"]
+    assert path == f"pitches/season-2026/league-{league}/2026-08.parquet"
+    assert len(rows) == 16
+    first, second = rows[0], rows[1]
+    assert (first["pitch_type"], first["start_speed"], first["call"], first["is_strike"]) == ("Sinker", 94.5, "Called Strike", True)
+    assert (first["balls"], first["strikes"], first["pa_end"], first["pa_event"]) == (0, 0, False, None)
+    assert abs(first["plate_x"] + 0.163) < .001 and first["spin_rate"] == 2249 and first["extension"] > 6
+    # The feed's count is the one after the pitch, so the second pitch starts at 0-1.
+    assert (second["strikes"], second["is_in_play"], second["is_swing"], second["is_whiff"]) == (1, True, True, False)
+    assert (second["launch_speed"], second["launch_angle"], second["trajectory"], second["hit_location"]) == (101.2, -18.0, "ground_ball", "4")
+    assert (second["pa_end"], second["pa_event"], second["pa_event_type"]) == (True, "Groundout", "field_out")
+    # Top of the inning: the home club is in the field.
+    assert first["is_top"] and first["pitcher_team_id"] == game["teams"]["home"]["team"]["id"]
+    assert first["batter_team_id"] == game["teams"]["away"]["team"]["id"]
+    assert (first["pitcher_id"], first["batter_id"], first["pitcher_hand"], first["bat_side"]) == (687762, 657675, "R", "L")
+    assert len({(r["at_bat_index"], r["event_index"]) for r in rows}) == len(rows)
+
+
+def test_swings_and_whiffs_follow_the_call_wording():
+    feed = fixture("feed_815486.json")
+    pitches = [e for p in feed["liveData"]["plays"]["allPlays"] for e in p["playEvents"] if e.get("isPitch")]
+    wording = ["Swinging Strike", "Swinging Strike (Blocked)", "Foul Tip", "Foul", "Ball", "Called Strike"]
+    for event, words in zip(pitches, wording):
+        event["details"]["isInPlay"] = False
+        event["details"]["call"]["description"] = words
+    [(_, rows)] = parse_pitches(fixture("game_815486.json"), feed, "now").items()
+    assert [(r["is_swing"], r["is_whiff"]) for r in rows[:6]] == [
+        (True, True), (True, True), (True, True), (True, False), (False, False), (False, False)]
+
+
+def test_double_a_feed_has_results_and_batted_balls_but_no_tracking():
+    [(path, rows)] = parse_pitches(fixture("game_818921.json"), fixture("feed_818921.json"), "now").items()
+    assert len(rows) == 19 and path.startswith("pitches/season-2026/")
+    assert all(r["start_speed"] is None and r["plate_x"] is None and r["pitch_type"] is None for r in rows)
+    assert all(r["call"] for r in rows)
+    in_play = [r for r in rows if r["is_in_play"]]
+    assert in_play and all(r["trajectory"] and r["hit_x"] is not None and r["launch_speed"] is None for r in in_play)
+    pa.Table.from_pylist(rows, schema=schema_for("pitches"))  # every column fits the stored schema
+
+
+def test_feed_of_another_game_or_without_plays():
+    game, feed = fixture("game_815486.json"), fixture("feed_815486.json")
+    with pytest.raises(ValueError, match="another game"):
+        parse_pitches(game, dict(feed, gamePk=1), "now")
+    assert parse_pitches(game, {"gamePk": game["gamePk"]}, "now") == {}
+
+
+def test_needs_fetch_asks_once_for_games_stored_before_the_pitch_table():
+    game, _ = sample()
+    entry = {"signature": game_signature(game), "fetched_on": "2026-09-10", "paths": []}
+    index, today = {"1": entry}, date(2026, 9, 12)
+    assert not needs_fetch(game, index, today, 7, True)
+    assert needs_fetch(game, index, today, 7, True, pitches=True)
+    entry["pitches"] = 0  # recorded even when the feed listed no pitches
+    assert not needs_fetch(game, index, today, 7, True, pitches=True)
+
+
+def test_pitch_table_backfills_stored_games_without_touching_their_game_logs(tmp_path):
+    game, box = sample(pk=1)
+    client = FakeClient([(game, box)])
+    client.feeds[1] = dict(fixture("feed_815486.json"), gamePk=1)
+    store = LocalStore(tmp_path)
+    before = Settings(sport_ids=(12,), pitches=False)
+    run(before, client, store, at("2026-09-10"))
+    assert not [p for p in tmp_path.rglob("*.parquet") if "pitches" in p.parts]
+    after = Settings(sport_ids=(12,))
+    result = run(after, client, store, at("2026-09-11"))
+    assert (result["season"], result["games_fetched"]) == (2021, 1)
+    assert client.calls == [1, 1]
+    table = read_table(store, "pitches/season-2021/league-113/2021-06.parquet")
+    assert table.num_rows == 16 and set(table.column("game_pk").to_pylist()) == {1}
+    assert read_table(store, "data/season-2021/league-113/team-10/batting.parquet").num_rows == 1
+    entry = read_json(store, "state/2021.json", {})["1"]
+    assert entry["pitches"] == 16 and "pitches/season-2021/league-113/2021-06.parquet" in entry["paths"]
+    with pytest.raises(ValueError, match="pitch-by-pitch"):
+        run(before, client, store, at("2026-09-12"))
+
+
+def test_refetched_game_replaces_its_pitch_rows(tmp_path):
+    game, box = sample(pk=1)
+    client = FakeClient([(game, box)])
+    client.feeds[1] = dict(fixture("feed_815486.json"), gamePk=1)
+    store = LocalStore(tmp_path)
+    run(Settings(sport_ids=(12,)), client, store, at("2026-09-10"))
+    result = parse_boxscore(game, box, "later")
+    result.tables.update(parse_pitches(game, dict(client.feeds[1]), "later"))
+    index = read_json(store, "state/2021.json", {})
+    files = merge_games(store, [result], index)
+    again = pq.ParquetFile(BytesIO(files["pitches/season-2021/league-113/2021-06.parquet"])).read()
+    assert again.num_rows == 16 and set(again.column("fetched_at").to_pylist()) == {"later"}
+
+
+def test_dataset_card_lists_the_pitch_config_only_when_collected():
+    result = parse_boxscore(*sample(), "now")
+    plain = {c["config_name"] for c in yaml.safe_load(dataset_card(result.catalog).decode().split("---")[1])["configs"]}
+    full = yaml.safe_load(dataset_card(result.catalog, pitches=True).decode().split("---")[1])["configs"]
+    assert "pitches" not in plain
+    assert {"config_name": "pitches", "data_files": [{"split": "train", "path": "pitches/season-*/league-*/*.parquet"}]} in full
+
+
+def test_pitch_rows_carry_the_base_state_and_the_score_when_the_at_bat_began():
+    feed = fixture("feed_815486.json")
+    plays = feed["liveData"]["plays"]["allPlays"]
+    plays[1]["result"]["homeScore"] = 1  # the second at-bat scores a run; the third begins with it on the board
+    [(_, rows)] = parse_pitches(fixture("game_815486.json"), feed, "now").items()
+    by_play = {}
+    for r in rows:
+        by_play.setdefault(r["at_bat_index"], r)
+    scores = {i: (r["home_score"], r["away_score"]) for i, r in by_play.items()}
+    assert scores[plays[1]["about"]["atBatIndex"]] == (0, 0) and scores[plays[2]["about"]["atBatIndex"]] == (1, 0)
+    assert {r["men_on"] for r in rows} == {"Empty", "RISP"}
+
+
+def test_malformed_feed_and_bad_date_are_value_errors_so_the_game_is_excluded_not_the_run():
+    game, feed = fixture("game_815486.json"), fixture("feed_815486.json")
+    pitch = next(e for p in feed["liveData"]["plays"]["allPlays"] for e in p["playEvents"] if e.get("isPitch"))
+    del pitch["index"]
+    with pytest.raises(ValueError, match="malformed play-by-play"):
+        parse_pitches(game, feed, "now")
+    with pytest.raises(ValueError):
+        parse_pitches(dict(game, officialDate="2026/08/15"), fixture("feed_815486.json"), "now")
+
+
+def test_merge_fills_a_column_an_older_file_does_not_have(tmp_path):
+    store = LocalStore(tmp_path)
+    path = "data/season-2021/league-113/team-10/batting.parquet"
+    store.commit(merge_games(store, [parse_boxscore(*sample(pk=1), "now")], {}), "first")
+    pq.write_table(read_table(store, path).drop_columns(["lineup_order", "positions_played"]), tmp_path / path)
+    known = {"1": {"paths": [path], "signature": "x", "fetched_on": "2026-09-10"}}
+    table = pq.read_table(BytesIO(merge_games(store, [parse_boxscore(*sample(pk=2), "now")], known)[path]))
+    assert table.schema == schema_for("batting") and table.num_rows == 2
+    assert table.column("lineup_order").to_pylist() == [None, None]
+
+
+def first_play_with_events(feed):
+    play = feed["liveData"]["plays"]["allPlays"][0]
+    return play, [i for i, e in enumerate(play["playEvents"]) if e.get("isPitch")]
+
+
+def test_a_ball_or_strike_that_is_not_a_pitch_changes_the_count_for_the_next_pitch():
+    game, feed = fixture("game_815486.json"), fixture("feed_815486.json")
+    play, (first, second) = first_play_with_events(feed)
+    play["playEvents"].insert(second, {"index": 99, "isPitch": False, "count": {"balls": 1, "strikes": 1, "outs": 0},
+                                       "details": {"description": "Automatic Ball - Pitcher Pitch Timer Violation"}})
+    [(_, rows)] = parse_pitches(game, feed, "now").items()
+    assert (rows[0]["balls"], rows[0]["strikes"]) == (0, 0) and (rows[1]["balls"], rows[1]["strikes"]) == (1, 1)
+
+
+def test_a_plate_appearance_finished_by_a_pitch_clock_ball_ends_on_its_last_pitch_but_a_steal_does_not():
+    game, feed = fixture("game_815486.json"), fixture("feed_815486.json")
+    play, (first, second) = first_play_with_events(feed)
+    last = play["playEvents"][second]
+    last["details"].update(isInPlay=False, isBall=True, call={"code": "B", "description": "Ball"})
+    last["count"] = {"balls": 3, "strikes": 1, "outs": 0}
+    last.pop("hitData")
+    play["result"].update(event="Walk", eventType="walk")
+    walk = {"index": 98, "isPitch": False, "count": {"balls": 4, "strikes": 1, "outs": 0}, "details": {"description": "Automatic Ball - Pitcher Pitch Timer Violation"}}
+    play["playEvents"].append(walk)
+    [(_, rows)] = parse_pitches(game, feed, "now").items()
+    final = [r for r in rows if r["at_bat_index"] == play["about"]["atBatIndex"]][-1]
+    assert (final["pa_end"], final["pa_event_type"]) == (True, "walk")
+    walk["count"] = {"balls": 3, "strikes": 1, "outs": 0}  # a runner is caught stealing instead: no plate appearance ended
+    [(_, rows)] = parse_pitches(game, feed, "now").items()
+    assert not [r for r in rows if r["at_bat_index"] == play["about"]["atBatIndex"]][-1]["pa_end"]
+
+
+def test_unusable_play_by_play_keeps_the_game_logs_and_records_the_gap(tmp_path):
+    game, box = sample(pk=1)
+    client = FakeClient([(game, box)])
+    feed = dict(fixture("feed_815486.json"), gamePk=1)
+    del feed["liveData"]["plays"]["allPlays"][0]["matchup"]["pitcher"]["id"]
+    client.feeds[1] = feed
+    store = LocalStore(tmp_path)
+    result = run(settings(), client, store, at("2026-09-10"))
+    assert result["games_fetched"] == 1 and result["pitch_gaps"] == 1 and result["excluded_games"] == 0
+    assert read_table(store, "data/season-2021/league-113/team-10/batting.parquet").num_rows == 1
+    assert not [p for p in tmp_path.rglob("*.parquet") if "pitches" in p.parts]
+    record = read_json(store, "state/index.json", {})["seasons"]["2021"]
+    assert "pitcher" in record["pitch_gaps"]["1"]["error"] and read_json(store, "state/2021.json", {})["1"]["pitches"] == 0
+
+
+@pytest.mark.parametrize("value,expected", [("0", False), ("false", False), ("No", False), (" off ", False), ("", False), ("1", True), ("yes", True)])
+def test_pitches_setting_reads_the_usual_spellings_of_off(monkeypatch, value, expected):
+    monkeypatch.setenv("PITCHES", value)
+    assert Settings.from_env().pitches is expected

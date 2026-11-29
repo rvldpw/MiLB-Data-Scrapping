@@ -5,7 +5,7 @@ import pandas as pd
 import streamlit as st
 
 from dashboard import bio
-from dashboard.data_loader import ROOT, DATASET_ID, LEVEL_LABEL, GAME_KIND, source_catalog, load_partition, server_token
+from dashboard.data_loader import ROOT, DATASET_ID, LEVEL_LABEL, GAME_KIND, source_catalog, load_partition, clear_pitch_caches, server_token
 from dashboard.ui import coverage, scope_bar
 
 GAMES_NOTE = {"Postseason": "Postseason", "Exhibition": "All-Star and exhibition", "All": "All games"}
@@ -74,6 +74,7 @@ def load_context():
             if st.button("Refresh source", width="stretch"):
                 source_catalog.clear()
                 load_partition.clear()
+                clear_pitch_caches()
         try:
             with st.spinner("Reading available leagues…"):
                 catalog, revision = source_catalog(source, location, server_token())

@@ -1,3 +1,4 @@
+import numpy as np
 import pandas as pd
 import streamlit as st
 
@@ -9,7 +10,7 @@ from dashboard.glossary import label, code
 from dashboard.metrics import (player_table, line_for, team_table, game_results, standings_path, league_by_month,
                                expected_win_pct, season_path)
 from dashboard.ui import (hero, section, stat_cards, chart, fmt, download_button, jump_to_player, club_cards, key_facts,
-                          metric_columns)
+                          metric_columns, rings)
 
 ctx = st.session_state["_context"]
 hero("Overview", "League leaders, how the league plays, and the race between clubs.")
@@ -50,14 +51,31 @@ players_tab, league_tab, teams_tab = st.tabs(["Players", "League picture", "Team
 with players_tab:
     left, right = st.columns([1.65, 1], gap="large")
     with left:
-        section("Power vs. strikeouts" if kind == "batting" else "Strikeouts vs. walks", "One dot per player. Bigger dots played more.")
+        section("Power vs. strikeouts" if kind == "batting" else "FIP vs. strikeouts minus walks", "One dot per player. Bigger, darker dots played more; the lines are the middle.")
         if not qualified.empty:
             chart(charts.scatter_field(qualified, kind), "overview_landscape")
-            st.caption("Upper left is best: more power, fewer strikeouts." if kind == "batting" else "Upper left is best: more strikeouts, fewer walks.")
+            st.caption("Lower right is best: fewer strikeouts, more power." if kind == "batting" else "Upper right is best: more strikeouts than walks and a lower FIP.")
     with right:
         section("League averages", ctx.description)
         keys = ["AVG", "OBP", "SLG", "OPS", "BB_pct", "K_pct"] if kind == "batting" else ["ERA", "WHIP", "K9", "BB9", "K_pct", "BB_pct"]
         st.dataframe(pd.DataFrame({"Metric": [label(k) for k in keys], "League": [fmt(pooled[k], k) for k in keys]}), hide_index=True, width="stretch")
+
+    if not qualified.empty:
+        section("Compare any two measures", "Pick one for each axis. Same dots: bigger and darker played more.")
+        explore = {"OPS": "OPS", "OBP": "OBP", "SLG": "SLG", "ISO": "ISO", "AVG": "AVG", "BABIP": "BABIP", "K_pct": "K %", "BB_pct": "BB %", "wOBA": "wOBA"} if kind == "batting" \
+            else {"ERA": "ERA", "FIP_est": "FIP", "WHIP": "WHIP", "K9": "K/9", "BB9": "BB/9", "HR9": "HR/9", "K_pct": "K %", "BB_pct": "BB %", "K_BB_pct": "K−BB %"}
+        explore = {k: v for k, v in explore.items() if k in qualified}
+        xs, ys = st.columns(2, gap="large")
+        with xs:
+            ex = st.pills("Across", list(explore), format_func=explore.get, selection_mode="single", default=list(explore)[min(6, len(explore) - 1)], key=f"explore_x_{kind}")
+        with ys:
+            ey = st.pills("Up", list(explore), format_func=explore.get, selection_mode="single", default=list(explore)[0], key=f"explore_y_{kind}")
+        if ex and ey and ex != ey:
+            lower_better = ey in ("ERA", "FIP_est", "WHIP", "BB9", "HR9", "BB_pct", "K_pct") and not (kind == "pitching" and ey == "K_pct")
+            chart(charts.explorer(qualified, ex, ey, kind, invert_y=lower_better), f"overview_explorer_{kind}")
+            st.caption("The axis is flipped where lower is better, so up is always the good end." if lower_better else "Up and to the right are higher values.")
+        elif ex and ey:
+            st.caption("Pick two different measures.")
 
     section("Player leaderboard", "\"Level now\" is where the player is today.")
     order_col, size_col, _ = st.columns([1, 1, 2], gap="medium")
@@ -114,11 +132,14 @@ with league_tab:
         home = decided[decided["is_home"].eq(True)]
         once = games.drop_duplicates("game_pk")
         section("How games go", "Shares of all games in this selection.")
-        key_facts([("Runs per team game", fmt(games["team_score"].mean(), digits=2)),
-                   ("Home teams win", "N/A" if home.empty else f"{home['result'].eq('W').mean():.1%}"),
-                   ("One-run games", f"{once['Margin'].abs().eq(1).mean():.1%}"),
-                   ("Decided by 5+", f"{once['Margin'].abs().ge(5).mean():.1%}"),
-                   ("Shutouts", f"{(once['team_score'].eq(0) | once['opponent_score'].eq(0)).mean():.1%}")])
+        home_win = np.nan if home.empty else home["result"].eq("W").mean()
+        one_run, blowout = once["Margin"].abs().eq(1).mean(), once["Margin"].abs().ge(5).mean()
+        shutout = (once["team_score"].eq(0) | once["opponent_score"].eq(0)).mean()
+        rings([("Home teams win", home_win, "N/A" if pd.isna(home_win) else f"{home_win:.0%}", "of decided games", "#007aff"),
+               ("One-run games", one_run, f"{one_run:.0%}", "of all games", "#ff9500"),
+               ("Decided by 5+", blowout, f"{blowout:.0%}", "of all games", "#5856d6"),
+               ("Shutouts", shutout, f"{shutout:.0%}", "of all games", "#1baf7a")])
+        key_facts([("Runs per team game", fmt(games["team_score"].mean(), digits=2)), ("Games", f"{once.shape[0]:,}")])
     if len(months) > 1:
         section("Through the season", "Scoring and plate discipline, month by month.")
         a, b = st.columns(2, gap="large")

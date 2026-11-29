@@ -42,8 +42,11 @@ def widen_scope(state, wanted):
     if removed or later:
         raise ValueError("Dataset scope is wider than the configuration; restore START_SEASON, SPORT_IDS "
                          "and GAME_TYPES, or use a separate dataset for a narrower scope")
+    if stored.get("pitches") and not wanted.get("pitches"):
+        raise ValueError("Dataset holds pitch-by-pitch tables; set PITCHES=1 or use a separate dataset")
+    added_pitches = bool(wanted.get("pitches")) and not stored.get("pitches")
     state["scope"] = wanted
-    if not added:
+    if not (added or added_pitches):
         return 0
     for record in state["seasons"].values():
         record["initialized"] = record["final_complete"] = False
@@ -84,13 +87,16 @@ def game_signature(game):
     return hashlib.sha256(json.dumps(relevant, sort_keys=True).encode()).hexdigest()
 
 
-def needs_fetch(game, index, today, refresh_days, historical, excluded=None):
-    """`excluded` maps a game ID to the signature it had when its box score proved unusable."""
+def needs_fetch(game, index, today, refresh_days, historical, excluded=None, pitches=False):
+    """`excluded` maps a game ID to the signature it had when its box score proved unusable.
+
+    With `pitches`, a game stored before the pitch table existed (no `pitches` count) is fetched once more.
+    """
     signature = game_signature(game)
     if excluded and excluded.get(game["gamePk"]) == signature:
         return False  # nothing changed since it failed; a rescheduled or corrected entry is retried
     previous = index.get(str(game["gamePk"]))
-    if previous is None or previous["signature"] != signature:
+    if previous is None or previous["signature"] != signature or (pitches and "pitches" not in previous):
         return True
     if historical:
         return False

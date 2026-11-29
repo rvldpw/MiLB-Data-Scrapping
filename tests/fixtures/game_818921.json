@@ -1,0 +1,148 @@
+{
+ "gamePk": 818921,
+ "gameGuid": "d95ab29b-6bb5-4a91-a702-fdb761e61d6b",
+ "link": "/api/v1.1/game/818921/feed/live",
+ "gameType": "R",
+ "season": "2026",
+ "gameDate": "2026-08-15T22:00:00Z",
+ "officialDate": "2026-08-15",
+ "status": {
+  "abstractGameState": "Final",
+  "codedGameState": "F",
+  "detailedState": "Final",
+  "statusCode": "F",
+  "startTimeTBD": false,
+  "abstractGameCode": "F"
+ },
+ "teams": {
+  "away": {
+   "team": {
+    "allStarStatus": "N",
+    "id": 402,
+    "name": "Akron RubberDucks",
+    "link": "/api/v1/teams/402",
+    "season": 2026,
+    "venue": {
+     "id": 2740,
+     "name": "7 17 Credit Union Park",
+     "link": "/api/v1/venues/2740"
+    },
+    "teamCode": "akr",
+    "fileCode": "t402",
+    "abbreviation": "AKR",
+    "teamName": "RubberDucks",
+    "locationName": "Akron",
+    "firstYearOfPlay": "1989",
+    "league": {
+     "id": 113,
+     "name": "Eastern League",
+     "link": "/api/v1/league/113"
+    },
+    "division": {
+     "id": 213,
+     "name": "Eastern League Southwest",
+     "link": "/api/v1/divisions/213"
+    },
+    "sport": {
+     "id": 12,
+     "link": "/api/v1/sports/12",
+     "name": "Double-A"
+    },
+    "shortName": "Akron",
+    "parentOrgName": "Cleveland Guardians",
+    "parentOrgId": 114,
+    "franchiseName": "Akron",
+    "clubName": "RubberDucks",
+    "active": true
+   },
+   "leagueRecord": {
+    "wins": 55,
+    "losses": 57,
+    "ties": 0,
+    "pct": ".491"
+   },
+   "score": 3,
+   "isWinner": false,
+   "splitSquad": false,
+   "seriesNumber": 20
+  },
+  "home": {
+   "team": {
+    "allStarStatus": "N",
+    "id": 452,
+    "name": "Altoona Curve",
+    "link": "/api/v1/teams/452",
+    "season": 2026,
+    "venue": {
+     "id": 2733,
+     "name": "Peoples Natural Gas Field",
+     "link": "/api/v1/venues/2733"
+    },
+    "teamCode": "alt",
+    "fileCode": "t452",
+    "abbreviation": "ALT",
+    "teamName": "Curve",
+    "locationName": "Altoona",
+    "firstYearOfPlay": "1999",
+    "league": {
+     "id": 113,
+     "name": "Eastern League",
+     "link": "/api/v1/league/113"
+    },
+    "division": {
+     "id": 213,
+     "name": "Eastern League Southwest",
+     "link": "/api/v1/divisions/213"
+    },
+    "sport": {
+     "id": 12,
+     "link": "/api/v1/sports/12",
+     "name": "Double-A"
+    },
+    "shortName": "Altoona",
+    "parentOrgName": "Pittsburgh Pirates",
+    "parentOrgId": 134,
+    "franchiseName": "Altoona",
+    "clubName": "Curve",
+    "active": true
+   },
+   "leagueRecord": {
+    "wins": 49,
+    "losses": 64,
+    "ties": 0,
+    "pct": ".434"
+   },
+   "score": 12,
+   "isWinner": true,
+   "splitSquad": false,
+   "seriesNumber": 20
+  }
+ },
+ "venue": {
+  "id": 2733,
+  "name": "Peoples Natural Gas Field",
+  "link": "/api/v1/venues/2733"
+ },
+ "content": {
+  "link": "/api/v1/game/818921/content"
+ },
+ "isTie": false,
+ "gameNumber": 1,
+ "publicFacing": true,
+ "doubleHeader": "N",
+ "gamedayType": "Y",
+ "tiebreaker": "N",
+ "calendarEventID": "44-818921-2026-08-15",
+ "seasonDisplay": "2026",
+ "dayNight": "night",
+ "scheduledInnings": 9,
+ "reverseHomeAwayStatus": false,
+ "inningBreakLength": 120,
+ "gamesInSeries": 5,
+ "seriesGameNumber": 5,
+ "seriesDescription": "Regular Season",
+ "recordSource": "S",
+ "ifNecessary": "N",
+ "ifNecessaryDescription": "Normal Game",
+ "sport_id": 12
+}

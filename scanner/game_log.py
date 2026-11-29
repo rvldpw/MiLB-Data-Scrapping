@@ -51,7 +51,7 @@ def parse_boxscore(game, box, fetched_at):
         catalog_key = f"{season}/{league['id']}/{team['id']}"
         catalog[catalog_key] = {k: base[k] for k in
                                 ("season", "league_id", "league_name", "sport_id", "team_level", "team_id", "team_name")}
-        for kind, participant_key in (("batting", "batters"), ("pitching", "pitchers")):
+        for kind, participant_key in (("batting", "batters"), ("pitching", "pitchers"), ("fielding", None)):
             rows = []
             for player in team_box["players"].values():
                 stats = player.get("stats", {}).get(kind)
@@ -63,10 +63,17 @@ def parse_boxscore(game, box, fetched_at):
                 row = dict(base, player_id=int(person["id"]), player_full_name=person["fullName"],
                            player_position=player.get("position", {}).get("abbreviation"))
                 row.update(stats_columns(kind, stats))
+                if kind == "batting":
+                    order = str(player.get("battingOrder") or "")
+                    row["lineup_order"] = int(order) if order.isdigit() else None
+                    row["positions_played"] = "/".join(p["abbreviation"] for p in player.get("allPositions", [])
+                                                       if p.get("abbreviation")) or None
                 rows.append(row)
+            if kind == "fielding" and not rows:
+                continue  # a box score may carry no fielding lines
             if not rows:
                 raise ValueError(f"Game {pk}: no {kind} rows for {side} team")
-            expected = set(team_box.get(participant_key, []))
+            expected = set(team_box.get(participant_key, [])) if participant_key else set()
             if kind == "batting":
                 # MLB's batters list also includes pitchers who never batted.
                 expected -= set(team_box.get("pitchers", []))

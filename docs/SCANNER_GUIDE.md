@@ -8,7 +8,8 @@
 | `REFRESH_DAYS` | `7` | Recent completed game dates refreshed once per UTC day |
 | `CHECKPOINT_GAMES` | `100` | Successfully parsed games per atomic Hub commit; 1–100 |
 | `MAX_GAMES_PER_RUN` | `0` | Attempt limit; zero means no count limit |
-| `MAX_RUN_MINUTES` | `150` | Soft stop before fetching another box score |
+| `MAX_RUN_MINUTES` | `150` (the workflow sets `330`) | Soft stop before fetching another box score |
+| `PITCHES` | `1` | `0` leaves out the pitch table; a dataset that already holds it refuses that |
 | `HF_REPO_ID` | required for Hub | Dataset owner/name |
 | `HF_TOKEN` | required for Hub | Write token, provided through secrets |
 | `HF_PRIVATE` | `true` | Visibility only when creating a repository |

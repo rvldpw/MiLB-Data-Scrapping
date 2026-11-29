@@ -32,8 +32,10 @@ A slow or failed season can take multiple days. Progress is saved every 100 game
 - Batting: AB, PA, H, HR, RBI, runs, walks, strikeouts, steals, and more.
 - Pitching: innings, outs, hits/runs/earned runs allowed, walks, strikeouts, pitches, and decisions when supplied.
 - Additional source fields remain available in `raw_stats_json`. Unavailable statistics remain null.
+- Fielding: assists, putouts, errors, chances, and for catchers steals allowed and caught, passed balls and pickoffs, one row per player and game. Batting rows also carry `lineup_order` (100 is the leadoff starter, 101 the first substitute for that spot) and `positions_played`.
+- **Pitch by pitch** (the `pitches` table, one row per pitch): pitcher, batter, hands, count, outs, base state and score, pitch type, call, swing and whiff flags, and the plate-appearance result on its last pitch. Where a park has tracking: speed, plate location, zone, spin, break, extension and release point, and for balls in play exit speed, launch angle, distance, trajectory and hit location. Tracking is **not** available everywhere: Triple-A from 2023, part of Single-A (which parks varies by year), and none at Double-A, High-A or Triple-A before 2023. Those rows keep the calls, the result, the trajectory and the hit location, with the tracking columns null. Arm angle and body position are not in the source: release side, release height and extension are the closest.
 
-This release replaces the old season-summary workbook and bio/age enrichment with game-log tables. Catchers appear in batting tables with their game position; there is no separate catcher table. It does not collect Rookie leagues or pitch-by-pitch events. The source lists no spring-training games for these levels.
+This release replaces the old season-summary workbook and bio/age enrichment with game-log tables. Catchers appear in batting tables with their game position; there is no separate catcher table. It does not collect Rookie leagues. The source lists no spring-training games for these levels.
 
 ## Upgrading an existing dataset
 
@@ -43,6 +45,8 @@ A dataset built by release 2.0 (Double-A, High-A, Single-A, regular season only)
 - Each daily run then completes one season, starting with 2021, and fetches only the games that are new: Triple-A, the postseason and the off-season leagues. A dataset covering 2021–2026 is complete again after six daily runs.
 - The current season is refreshed again once the earlier seasons are done. Upgrade in the off-season if you can.
 - A narrower scope than the stored one is rejected. Use a separate dataset for that.
+
+Release 2.2 adds the `pitches` and `fielding` tables. Turning it on reopens every stored season once and fetches every game again, because the play-by-play and fielding lines come from calls the earlier runs did not make. Expect about two requests per game, around 9,000 games a season: a season takes two or three runs, and one season is finished per UTC day, so a dataset covering 2021 to 2026 is complete again after roughly two to three weeks of daily runs (run the workflow by hand to go faster). Nothing is lost while it catches up: batting and pitching tables stay as they were. Set `PITCHES=0` to leave the pitch table out; a dataset that already holds it refuses to drop it.
 
 ## Dataset layout
 
@@ -58,13 +62,18 @@ data/
       team-402/
         batting.parquet
         pitching.parquet
+        fielding.parquet
+pitches/
+  season-2026/
+    league-113/
+      2026-04.parquet      # every pitch of the league's games dated in that month
 ```
 
-Numeric IDs keep paths stable. League names and affiliations come from the game's season, including the league naming changes in 2021. The team catalog provides readable names. Each team has two tables for each season/league it appears in.
+Numeric IDs keep paths stable. League names and affiliations come from the game's season, including the league naming changes in 2021. The team catalog provides readable names. Each team has batting, pitching and fielding tables for each season/league it appears in. Pitches are grouped by league and month instead, so a daily checkpoint rewrites a few files rather than one per club.
 
 The folders use `season-2021`, `league-113`, and `team-402` naming so standard Parquet readers do not infer conflicting partition-column types. Every row already contains its season, league ID, and team ID.
 
-Hugging Face stores Parquet files and provides dataset viewing; this is not a live SQL database. Batting and pitching have separate dataset configurations because their schemas differ. Each league also has its own configurations, such as `league-113-batting`.
+Hugging Face stores Parquet files and provides dataset viewing; this is not a live SQL database. Batting, pitching, fielding and pitches have separate dataset configurations because their schemas differ. Each league also has its own configurations, such as `league-113-batting`.
 
 ## Setup
 

@@ -53,3 +53,10 @@ Release 2.1 validated locally with Python 3.13.9, PyArrow 21.0.0, huggingface_hu
 No authenticated Hugging Face upload, GitHub Actions deployment, or upgrade of the deployed dataset was performed. Those require the destination repository and write token. The full Triple-A, postseason and off-season backfill for 2021–2026 was not run; the rehearsals used small real samples and do not prove every historical box score is available. No season has yet crossed a real 1 January under this release; that path is covered by tests and by the real 2025 schedule only. The scanner reports and retries missing data rather than silently marking it complete.
 
 References for the integration design: [Hugging Face uploads](https://huggingface.co/docs/huggingface_hub/en/guides/upload), [dataset viewer configuration](https://huggingface.co/docs/hub/datasets-manual-configuration), and [GitHub scheduled workflows](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
+
+## Release 2.2 checks (2026-11-29)
+
+- Pitch rows from the live feed were compared with the box scores on 150 real games (Triple-A and Double-A): every game's pitch count matched the box-score pitch count; plate appearances matched to within 5 of 11,360 (the rest are intentional walks and catcher interference, which have no pitch to attach to), walks within 5 of 1,327, strikeouts exactly (2,791).
+- An existing dataset was upgraded in a scratch folder against the live API: games stored with `PITCHES=0` were reopened, fetched again with pitches, with no duplicate batting rows and fielding tables created.
+- The Scouting tab was opened in a real browser at 375 px and at desktop width on Triple-A and Double-A data, batting and pitching: no sideways page scroll, no wrapped or cut-off labels in the grade tiles, rank chart, trait cards, flags and tables.
+- Pitch-type colours were checked with the colour-blind separation script (all 8 pass; the light hues need the legend and hover that the charts have).

@@ -95,7 +95,7 @@ with focus:
 
 # ---------------------------------------------------------------- Dictionary
 with dictionary:
-    mode = st.segmented_control("Metric group", ["Batting", "Pitching"], default="Batting", key="guide_kind")
+    mode = st.segmented_control("Metric group", ["Batting", "Pitching"], default="Batting", key="guide_kind") or "Batting"
     kind = "pitching" if mode == "Pitching" else "batting"
     src = ctx.batting if kind == "batting" else ctx.pitching
     query = st.text_input("Search a metric or concept", placeholder="on-base, walks, ERA", key="guide_search")

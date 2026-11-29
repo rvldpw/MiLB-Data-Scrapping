@@ -8,6 +8,14 @@ from urllib3.util.retry import Retry
 
 log = logging.getLogger(__name__)
 HOST = "https://statsapi.mlb.com"
+# Field names the API keeps when asked for `fields`; keep in step with scanner/pitches.py.
+FEED_FIELDS = (
+    "gamePk,liveData,plays,allPlays,result,event,eventType,rbi,awayScore,homeScore,splits,menOnBase,about,atBatIndex,halfInning,inning,count,balls,strikes,outs,"
+    "matchup,batter,pitcher,id,fullName,batSide,pitchHand,code,playEvents,index,pitchNumber,playId,isPitch,details,call,"
+    "description,isInPlay,isStrike,isBall,type,pitchData,startSpeed,endSpeed,strikeZoneTop,strikeZoneBottom,coordinates,"
+    "aX,aY,aZ,pfxX,pfxZ,pX,pZ,vX0,vY0,vZ0,x,y,x0,y0,z0,breaks,breakAngle,breakLength,breakVertical,"
+    "breakVerticalInduced,breakHorizontal,spinRate,spinDirection,zone,typeConfidence,plateTime,extension,hitData,"
+    "launchSpeed,launchAngle,totalDistance,trajectory,hardness,location,coordX,coordY")
 
 
 class FetchError(RuntimeError):
@@ -73,3 +81,7 @@ class MLBClient:
 
     def boxscore(self, game_pk):
         return self.get(f"/api/v1/game/{int(game_pk)}/boxscore")
+
+    def feed(self, game_pk):
+        """The play-by-play, cut to the fields the pitch table reads (about half the size)."""
+        return self.get(f"/api/v1.1/game/{int(game_pk)}/feed/live", {"fields": FEED_FIELDS})

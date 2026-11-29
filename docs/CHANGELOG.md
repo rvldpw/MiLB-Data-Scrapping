@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.2 — Pitch by pitch, fielding, scouting tab
+
+- Added the `pitches` table: one row per pitch from the game feed, with speed, location, spin, break, release point, exit speed, launch angle, hit location, the count, the base state, the score and the plate-appearance result. Tracking columns are null where the park has none (see the README).
+- Added the `fielding` table, and `lineup_order` and `positions_played` on batting rows.
+- Turning the pitch table on reopens stored seasons once and fetches each game again (`PITCHES=0` leaves it out). Games stored earlier are marked by a `pitches` count in `state/SEASON.json`.
+- The feed request asks for only the fields the table reads, about half the data.
+- Dashboard design: an iOS-style look across every page (system font, large titles, rounded cards, frosted top bar, pill tabs and controls, blue and orange), one chart style with hairline grids and rounded bars, activity rings for shares, and a colour-scaled scatter with a measure explorer on Overview.
+- Dashboard: a Growth tab on the player page: the last 5, 10 or 20 games against the games before (or the whole view) with each move marked better or worse, season by season in the selected data, and a career by season and level from the MLB Stats API with changes from the row above and a chart.
+- Dashboard: pitcher Pitch lab and hitter Batted balls and approach views (see the dashboard README). New measures: barrel rate, average launch angle, contact and zone-swing rates, first-pitch strikes, put-away rate, vertical approach angle, attack zones, release angle, spin tilt, and results by count.
+- Dashboard: Field and Arm grades for hitters from the fielding table, ranked against players at the same position (see the dashboard README for what each measures).
+- Dashboard: a Scouting tab on the player page with 20-80 tool grades against peers, strengths and weaknesses, role, risk flags, first- against second-half and situation results, pitcher arsenal, speed by game, location, movement and release maps, hitter contact quality, spray chart, zone map, splits by pitcher hand and pitch type, game-by-game tables, every pitch of a game, a live roster-moves lookup and a downloadable scouting report with spaces for makeup and the recommendation.
+
 ## 2.1 — Triple-A, postseason and off-season leagues
 
 - Added Triple-A (sport ID 11) and postseason games; `game_type` separates them from the regular season.

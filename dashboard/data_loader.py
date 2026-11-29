@@ -12,6 +12,7 @@ import streamlit as st
 from huggingface_hub import HfApi, hf_hub_download
 
 from dashboard.metric_catalog import RAW_FIELDS
+from dashboard.pitch_metrics import BOX_SCORE_KEYS, LAB_COLUMNS, READ_COLUMNS, additive, combine, rates
 
 ROOT = Path(__file__).resolve().parents[1]
 DATASET_ID = os.getenv("HF_REPO_ID", "rvlpw/milb-game-logs")
@@ -136,3 +137,112 @@ def load_partition(source, location, revision, paths, kind, token=None):
     with ThreadPoolExecutor(max_workers=8) as pool:
         frames = list(pool.map(read, relatives))
     return clean_data(pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(), kind)
+
+
+PITCH_PATTERN = re.compile(r"pitches/season[-=](\d+)/league[-=](\d+)/(\d{4}-\d{2})\.parquet$")
+
+
+FIELDING_PATTERN = re.compile(r"data/season[-=](\d+)/league[-=](\d+)/team[-=](\d+)/fielding\.parquet$")
+FIELDING_COLUMNS = ["season", "team_id", "game_pk", "game_date", "game_type", "player_id", "player_full_name", "player_position",
+                    "fielding_GS", "fielding_A", "fielding_PO", "fielding_E", "fielding_TC", "fielding_PB", "fielding_PK", "fielding_SB", "fielding_CS"]
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def dataset_files(source, location, revision, token=None):
+    """Every Parquet file a source holds, for this revision."""
+    if source == "Hugging Face":
+        return tuple(HfApi(token=token).list_repo_files(location, repo_type="dataset", revision=revision))
+    root = Path(location).expanduser().resolve()
+    return tuple(str(p.relative_to(root)) for p in root.glob("**/*.parquet"))
+
+
+def pitch_paths(source, location, revision, token=None):
+    """The pitch-table files a source holds: () when it has none."""
+    return tuple(sorted(f for f in dataset_files(source, location, revision, token) if PITCH_PATTERN.fullmatch(f)))
+
+
+def fielding_paths(source, location, revision, token=None):
+    """The fielding-table files a source holds: () when it has none."""
+    return tuple(sorted(f for f in dataset_files(source, location, revision, token) if FIELDING_PATTERN.fullmatch(f)))
+
+
+def league_pitch_paths(paths, seasons, league_id, pattern=PITCH_PATTERN):
+    """Files of one league across a season range (pitch files by default; pass FIELDING_PATTERN for fielding)."""
+    keep = []
+    for path in paths:
+        season, league = pattern.fullmatch(path).groups()[:2]
+        if seasons[0] <= int(season) <= seasons[1] and int(league) == int(league_id):
+            keep.append(path)
+    return tuple(keep)
+
+
+@st.cache_data(ttl=3600, show_spinner=False, max_entries=4)
+def load_fielding(source, location, revision, relatives, token=None):
+    """Fielding lines (one row per player and game) for these files, with only the columns the scouting tab reads."""
+    def read(relative):
+        if not FIELDING_PATTERN.fullmatch(relative):
+            raise ValueError("Unsupported fielding table path")
+        file = hf_hub_download(location, relative, repo_type="dataset", revision=revision, token=token) if source == "Hugging Face" \
+            else Path(location).expanduser().resolve() / relative
+        handle = pq.ParquetFile(file)
+        return handle.read(columns=[c for c in FIELDING_COLUMNS if c in handle.schema_arrow.names]).to_pandas()
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        frames = [f for f in pool.map(read, relatives) if not f.empty]
+    if not frames:
+        return pd.DataFrame(columns=FIELDING_COLUMNS)
+    out = pd.concat(frames, ignore_index=True)
+    for column in FIELDING_COLUMNS[8:]:
+        out[column] = pd.to_numeric(out.get(column), errors="coerce")
+    out["game_date"] = pd.to_datetime(out["game_date"], errors="coerce")
+    return out.drop_duplicates(["game_pk", "team_id", "player_id"], keep="last")
+
+
+def _pitch_file(source, location, revision, relative, token):
+    if not PITCH_PATTERN.fullmatch(relative):
+        raise ValueError("Unsupported pitch table path")
+    if source == "Hugging Face":
+        return hf_hub_download(location, relative, repo_type="dataset", revision=revision, token=token)
+    return Path(location).expanduser().resolve() / relative
+
+
+@st.cache_data(ttl=3600, show_spinner=False, max_entries=48)
+def pitch_month(source, location, revision, relative, token=None):
+    """One league-month as small count tables (one row per game and player), so a whole league stays in memory."""
+    file = pq.ParquetFile(_pitch_file(source, location, revision, relative, token))
+    frame = file.read(columns=[c for c in READ_COLUMNS if c in file.schema_arrow.names]).to_pandas()
+    return {"pitcher": additive(frame, ["game_pk", "pitcher_id"]), "batter": additive(frame, ["game_pk", "batter_id"])}
+
+
+@st.cache_data(ttl=3600, show_spinner=False, max_entries=6)
+def player_pitches(source, location, revision, relatives, player_id, role, token=None):
+    """Every pitch one player threw (role "pitcher") or faced ("batter") in these files, all columns."""
+    column = "pitcher_id" if role == "pitcher" else "batter_id"
+    frames = [pq.read_table(_pitch_file(source, location, revision, r, token), filters=[(column, "=", int(player_id))]).to_pandas()
+              for r in relatives]
+    frames = [f for f in frames if not f.empty]
+    if not frames:
+        return pd.DataFrame(columns=["game_pk", "game_date", column])
+    out = pd.concat(frames, ignore_index=True)
+    out = out.reindex(columns=list(dict.fromkeys([*out.columns, *LAB_COLUMNS])))
+    out["game_date"] = pd.to_datetime(out["game_date"], errors="coerce")
+    return out.sort_values(["game_date", "game_pk", "at_bat_index", "event_index"]).reset_index(drop=True)
+
+
+@st.cache_data(ttl=900, show_spinner=False, max_entries=8)
+def league_pitch_rates(source, location, revision, files, role, games, players, token=None):
+    """Pitch rates per player for the games and players in view; None when none of those games has pitch rows."""
+    months = []
+    for file in files:
+        lines = pitch_month(source, location, revision, file, token)[role]
+        months.append(lines[lines.index.get_level_values("game_pk").isin(games)])
+    lines = combine(months, level=[1])
+    if lines.empty:
+        return None
+    table = rates(lines).drop(columns=BOX_SCORE_KEYS)
+    return table[table.index.isin(players)]
+
+
+def clear_pitch_caches():
+    """Forget every pitch table read so far (the Refresh source button): a local folder keeps one revision name."""
+    for cached in (dataset_files, pitch_month, player_pitches, league_pitch_rates, load_fielding):
+        cached.clear()

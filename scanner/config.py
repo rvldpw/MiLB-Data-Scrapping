@@ -27,6 +27,7 @@ class Settings:
     request_timeout: int = 30
     request_delay: float = 0.12
     retries: int = 4
+    pitches: bool = True  # also fetch every game's play-by-play for the pitch-by-pitch table
 
     def __post_init__(self):
         if not 2021 <= self.start_season <= 9998:
@@ -52,8 +53,9 @@ class Settings:
             checkpoint_games=int(os.getenv("CHECKPOINT_GAMES", "100")),
             max_games=int(os.getenv("MAX_GAMES_PER_RUN", "0")),
             max_run_minutes=int(os.getenv("MAX_RUN_MINUTES", "150")),
+            pitches=os.getenv("PITCHES", "1").strip().lower() not in ("0", "false", "no", "off", ""),
         )
 
     def scope(self):
         return {"start_season": self.start_season, "sport_ids": sorted(self.sport_ids),
-                "game_types": sorted(self.game_types)}
+                "game_types": sorted(self.game_types), "pitches": self.pitches}
