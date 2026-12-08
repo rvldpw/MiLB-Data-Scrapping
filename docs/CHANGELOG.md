@@ -8,6 +8,8 @@
 - Pick lists are restyled (white rounded sheet, highlighted row) and player choices read "Name · position · team" instead of an ID. The roster's "Where they are today" filter is a row of chips.
 - Phone layout: one card per row, choice strips scroll sideways, no wrapped labels at 375 px.
 - `dashboard/requirements.txt` now keeps Streamlit at 1.68 instead of any release below 2. Releases after 1.51 draw pick lists and tabs with different markup; there an open list had no background and showed the page through it. The list is styled for both markups now. (1.51 itself cannot be the pin: it needs pyarrow below 22, which has no build for Python 3.14.)
+- Select boxes, tabs, chosen segments and multi-pick tags are styled for the newer Streamlit markup as well, so 1.68 looks like 1.51 did.
+- Fixed on newer Streamlit: after another level was picked, the League box kept showing the old league's name (the data was already the new league's).
 - Fixed: opening a player from another page reset the sidebar filters to their defaults. Sidebar choices now carry across pages; a choice a list no longer offers falls back to the default.
 
 ## 2.2 — Pitch by pitch, fielding, scouting tab

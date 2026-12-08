@@ -301,7 +301,7 @@ def test_team_roster_and_similar_players_are_cards_that_open_a_player():
  assert any(str(b.key).startswith('open_team_') for b in app.button)
  app.switch_page('pages/1_Player_Dashboard.py').run()
  assert not app.exception,[e.message for e in app.exception]
- assert [t.label for t in app.tabs][:6]==['Overview','Scouting','Growth','Games','Compare','More']
+ assert {'Overview','Scouting','Growth','Games','Compare','More'}<={t.label for t in app.tabs}  # a set: the harness lists nested tabs in a different order on newer Streamlit
  assert any("class='phero'" in m.value for m in app.markdown)
 
 def test_pick_list_labels_show_position_and_team_and_split_twins_by_id():
@@ -311,10 +311,11 @@ def test_pick_list_labels_show_position_and_team_and_split_twins_by_id():
  assert player_labels(rows,'batting')=={1:'Al Roe · LF · Mets',2:'Bo Lee · C · Mets · ID 2',3:'Bo Lee · C · Mets · ID 3',4:'Cy Poe · Bats'}
  assert player_labels(rows,'batting',team=False)[1]=='Al Roe · LF'
 
-def test_a_stored_choice_the_options_dropped_is_forgotten():
+def test_a_stored_choice_the_options_dropped_goes_back_to_the_default():
  import streamlit as st
- from dashboard.context import forget_if_gone
+ from dashboard.context import reset_if_gone
  st.session_state.update(kept='A',gone='Z',some=['A','Z'])
- for key in ('kept','gone','some','never_set'):
-  forget_if_gone(key,['A','B'])
- assert st.session_state.get('kept')=='A' and 'gone' not in st.session_state and 'some' not in st.session_state
+ for key in ('kept','gone','never_set'):
+  reset_if_gone(key,['A','B'],'B')
+ reset_if_gone('some',['A','B'],['A'])
+ assert st.session_state.get('kept')=='A' and st.session_state.get('gone')=='B' and st.session_state.get('some')==['A'] and 'never_set' not in st.session_state
