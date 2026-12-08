@@ -7,6 +7,7 @@
 - Player page: a header card (photo, club, today's level, bio), rank bars on the headline numbers, and six tabs instead of nine (Games and More gather the smaller ones).
 - Pick lists are restyled (white rounded sheet, highlighted row) and player choices read "Name · position · team" instead of an ID. The roster's "Where they are today" filter is a row of chips.
 - Phone layout: one card per row, choice strips scroll sideways, no wrapped labels at 375 px.
+- `dashboard/requirements.txt` now keeps Streamlit at 1.51, the release the styling was checked on. Newer releases (seen on 1.68) draw pick lists and tabs with different markup; on those an open list had no background and showed the page through it. The list is styled for both now.
 - Fixed: opening a player from another page reset the sidebar filters to their defaults. Sidebar choices now carry across pages; a choice a list no longer offers falls back to the default.
 
 ## 2.2 — Pitch by pitch, fielding, scouting tab

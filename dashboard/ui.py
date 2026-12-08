@@ -61,12 +61,18 @@ button:focus-visible, a:focus-visible, input:focus-visible, [role="tab"]:focus-v
 /* dropdown lists: a white sheet floating over the page, each choice a rounded row. Rows keep their 40px: the list is virtual */
 [data-baseweb="popover"] > div:has([data-testid^="stSelectboxVirtualDropdown"]) { background:rgba(255,255,255,.94)!important; -webkit-backdrop-filter:saturate(180%) blur(22px); backdrop-filter:saturate(180%) blur(22px);
   border-radius:14px!important; padding:6px; margin:4px 0; box-shadow:0 0 0 .5px rgba(0,0,0,.1), 0 14px 38px rgba(0,0,0,.18)!important; }
-[data-baseweb="popover"] > div:has([data-testid^="stSelectboxVirtualDropdown"]) > div, [data-testid^="stSelectboxVirtualDropdown"] { background:transparent!important; border-radius:0!important; }
+[data-baseweb="popover"] > div:has([data-testid^="stSelectboxVirtualDropdown"]) > div, [data-baseweb="popover"] [data-testid^="stSelectboxVirtualDropdown"] { background:transparent!important; border-radius:0!important; }
 [data-testid^="stSelectboxVirtualDropdown"], [data-testid^="stSelectboxVirtualDropdown"] * { font-family:var(--sans)!important; }
 [data-testid="stSelectboxVirtualDropdown"] li { display:flex; align-items:center; border-radius:9px; padding:0 .7rem; font-size:.92rem; color:var(--ink); border-block:1px solid transparent; background-clip:padding-box; transition:background-color .12s; }
 [data-testid="stSelectboxVirtualDropdown"] li > div { flex:1; min-width:0; }
 /* aria-selected follows the pointer and the arrow keys, not the chosen value, so it is the highlight */
 [data-testid="stSelectboxVirtualDropdown"] li:hover, [data-testid="stSelectboxVirtualDropdown"] li[aria-selected="true"] { background-color:var(--blue-soft); color:var(--blue-ink); }
+/* Streamlit after 1.51 draws the list itself as the floating box (no BaseWeb popover around it); requirements.txt pins 1.51, this keeps a newer one readable */
+[data-testid="stSelectboxVirtualDropdown"][data-rac] { background:#fff!important; border:0!important; border-radius:14px!important; padding:6px; box-shadow:0 0 0 .5px rgba(0,0,0,.1), 0 14px 38px rgba(0,0,0,.18)!important; }
+[data-testid="stSelectboxVirtualDropdown"][data-rac] [role="option"] { padding:0; font-size:.92rem; color:var(--ink); }
+[data-testid="stSelectboxVirtualDropdown"][data-rac] [role="option"] > div { border-radius:9px; padding:0 .7rem; }
+[data-testid="stSelectboxVirtualDropdown"][data-rac] [role="option"]:is([data-hovered],[data-focused]) > div { background-color:var(--blue-soft)!important; color:var(--blue-ink); }
+[data-testid="stSelectboxVirtualDropdown"][data-rac] [role="option"][data-selected] { font-weight:600; }
 /* a box you type a name into carries a search glass */
 [class*="st-key-player_pick_"] [data-baseweb="select"] > div, [class*="st-key-compare_pick_"] [data-baseweb="select"] > div, [class*="st-key-overview_find_"] input, .st-key-team_roster_search input {
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%238e8e93' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='8.5' cy='8.5' r='5.5'/%3E%3Cpath d='M13 13l4 4'/%3E%3C/svg%3E")!important;

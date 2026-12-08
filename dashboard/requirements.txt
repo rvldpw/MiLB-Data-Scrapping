@@ -1,4 +1,5 @@
-streamlit>=1.49,<2
+# The dashboard's styling follows Streamlit's page markup, which changes between releases: keep the release it was checked on.
+streamlit>=1.51,<1.52
 pandas>=2.2,<3
 numpy>=1.26,<3
 plotly>=6,<7
