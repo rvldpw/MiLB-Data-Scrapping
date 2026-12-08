@@ -8,7 +8,7 @@ from dashboard.assets import team_logo_html
 from dashboard.context import context_note
 from dashboard.glossary import label
 from dashboard.metrics import enriched_line, line_for, simulate_trade
-from dashboard.ui import hero, section, stat_cards, fmt, chart, download_button, e
+from dashboard.ui import hero, section, stat_cards, fmt, chart, download_button, e, player_labels
 
 ctx=st.session_state["_context"]
 hero("Roster scenarios", "Move players between two teams and compare the totals.")
@@ -25,14 +25,12 @@ with a:
 with b:
     team_b=st.selectbox("Team B",[t for t in sorted(teams,key=teams.get) if t!=team_a],format_func=teams.get,key="scenario_b")
 def options(team):
-    df=all_rows[all_rows["team_id"].eq(team)]
-    players=df[["player_id","player_full_name"]].drop_duplicates("player_id")
-    return dict(players.itertuples(index=False,name=None))
+    return player_labels(all_rows[all_rows["team_id"].eq(team)],"batting",team=False)
 opta,optb=options(team_a),options(team_b)
 with a:
-    a_out=st.multiselect("Players Team A sends",sorted(opta,key=opta.get),format_func=lambda p:f"{opta[p]} · ID {p}",key=f"send_a_{team_a}_{team_b}")
+    a_out=st.multiselect("Players Team A sends",sorted(opta,key=opta.get),format_func=opta.get,key=f"send_a_{team_a}_{team_b}")
 with b:
-    b_out=st.multiselect("Players Team B sends",sorted(optb,key=optb.get),format_func=lambda p:f"{optb[p]} · ID {p}",key=f"send_b_{team_a}_{team_b}")
+    b_out=st.multiselect("Players Team B sends",sorted(optb,key=optb.get),format_func=optb.get,key=f"send_b_{team_a}_{team_b}")
 if set(a_out)&set(b_out):
     st.error("A player is selected on both sides. Pick one direction.")
     st.stop()

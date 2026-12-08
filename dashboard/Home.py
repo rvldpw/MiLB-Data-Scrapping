@@ -16,6 +16,10 @@ page = st.navigation([
     st.Page("pages/3_Trade_Simulator.py", title="Roster scenarios", icon=":material/swap_horiz:"),
     st.Page("pages/4_Metric_Guide.py", title="Analyst guide", icon=":material/school:"),
 ], position="top")
+# st.switch_page (a player card opening the Player lab) drops the sidebar's widget state and the filters fall back to
+# their defaults. Writing each value back makes it plain session state, which survives the switch.
+for key in [k for k in st.session_state if str(k).startswith(("scope_", "dates_", "data_source", "dataset_repository", "local_dataset"))]:
+    st.session_state[key] = st.session_state[key]
 st.session_state["_context"] = load_context()
 page.run()
 footer()

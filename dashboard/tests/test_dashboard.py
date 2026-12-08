@@ -102,7 +102,9 @@ def test_pitching_and_scenario_interactions():
  app.get('button_group')[0].set_value('Pitching').run()
  assert not app.exception
  app.switch_page('pages/3_Trade_Simulator.py').run()
- app.multiselect[0].select(int(app.multiselect[0].options[0].split('ID ')[-1])).run()
+ ctx=app.session_state['_context']; team_a=[s for s in app.selectbox if s.label=='Team A'][0].value
+ assert ' · ID ' not in app.multiselect[0].options[0]
+ app.multiselect[0].select(int(ctx.batting.loc[ctx.batting['team_id'].eq(team_a),'player_id'].iloc[0])).run()
  [b for b in app.button if b.label=='Run roster scenario'][0].click().run()
  assert not app.exception, [x.message for x in app.exception]
  assert any('What changes' in x.value for x in app.markdown)
@@ -171,13 +173,13 @@ def test_a_hidden_leaderboard_says_how_to_get_the_players_back():
 
 def test_the_leaderboard_offers_every_ranked_player_to_open():
  app=sample_app()
- options=app.selectbox(key='overview_jump_batting').options
- assert options and options[0].startswith('1. ')      # ranked, matching the table above it
- assert isinstance(app.selectbox(key='overview_jump_batting').value,int)
+ cards=[b for b in app.button if str(b.key).startswith('open_lead_batting_')]
+ assert cards and all(b.label.startswith('Open ') for b in cards)      # one card, and one button, per ranked player
+ assert any("class='pc-rank r1'>1<" in m.value for m in app.markdown)   # ranked, the leader first
 
 def test_arriving_from_another_page_selects_that_player():
  app=sample_app()
- wanted=app.selectbox(key='overview_jump_batting').value
+ wanted=int(next(b.key for b in app.button if str(b.key).startswith('open_lead_batting_')).rsplit('_',1)[1])
  app.session_state['_goto_player']=(wanted,'batting')
  app.session_state['player_team_batting']=None
  app.session_state['player_position_batting']='All'
@@ -281,3 +283,38 @@ def test_league_by_month_pools_counts_and_counts_team_games():
  assert table.Month.tolist()==['Apr','May'] and table.R_G.tolist()==[3,7] and table.HR_G.tolist()==[0,1]
  assert table.K_pct.tolist()==[.25,.25]
 
+
+def test_peer_ranks_put_the_good_end_at_100():
+ from dashboard.ui import peer_ranks
+ table=pd.DataFrame({'player_id':[1,2,3],'AVG':[.2,.3,.4],'K_pct':[.1,.2,.3]})
+ ranks=peer_ranks(table,('AVG','K_pct','missing'),'batting')
+ assert ranks['AVG'][3]==100 and ranks['K_pct'][1]>ranks['K_pct'][3] and 'missing' not in ranks   # fewer strikeouts ranks higher for a hitter
+
+def test_a_trend_line_needs_two_points():
+ from dashboard.ui import spark_area
+ assert spark_area([.7,.8,None,.9]).startswith('<svg') and not spark_area([.7]).startswith('<svg') and not spark_area(None).startswith('<svg')
+
+def test_team_roster_and_similar_players_are_cards_that_open_a_player():
+ app=sample_app()
+ app.switch_page('pages/2_Team_Dashboard.py').run()
+ assert not app.exception,[e.message for e in app.exception]
+ assert any(str(b.key).startswith('open_team_') for b in app.button)
+ app.switch_page('pages/1_Player_Dashboard.py').run()
+ assert not app.exception,[e.message for e in app.exception]
+ assert [t.label for t in app.tabs][:6]==['Overview','Scouting','Growth','Games','Compare','More']
+ assert any("class='phero'" in m.value for m in app.markdown)
+
+def test_pick_list_labels_show_position_and_team_and_split_twins_by_id():
+ from dashboard.ui import player_labels
+ rows=pd.DataFrame({'player_id':[1,1,2,3,4],'player_full_name':['Al Roe','Al Roe','Bo Lee','Bo Lee','Cy Poe'],'player_position':['SS','LF','C','C','Unknown'],
+                    'team_name':['Bats','Mets','Mets','Mets','Bats'],'game_date':pd.to_datetime(['2026-04-01','2026-05-01','2026-04-01','2026-04-01','2026-04-01']),'game_pk':[1,2,1,1,1]})
+ assert player_labels(rows,'batting')=={1:'Al Roe · LF · Mets',2:'Bo Lee · C · Mets · ID 2',3:'Bo Lee · C · Mets · ID 3',4:'Cy Poe · Bats'}
+ assert player_labels(rows,'batting',team=False)[1]=='Al Roe · LF'
+
+def test_a_stored_choice_the_options_dropped_is_forgotten():
+ import streamlit as st
+ from dashboard.context import forget_if_gone
+ st.session_state.update(kept='A',gone='Z',some=['A','Z'])
+ for key in ('kept','gone','some','never_set'):
+  forget_if_gone(key,['A','B'])
+ assert st.session_state.get('kept')=='A' and 'gone' not in st.session_state and 'some' not in st.session_state

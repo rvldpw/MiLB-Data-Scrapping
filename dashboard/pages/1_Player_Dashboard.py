@@ -4,15 +4,15 @@ import pandas as pd
 import streamlit as st
 
 from dashboard import charts, bio, growth, news, scouting
-from dashboard.assets import player_photo_html
+from dashboard.assets import player_photo_html, team_logo_html
 from dashboard.context import context_note
 from dashboard.data_loader import LEVEL_LABEL
 from dashboard.glossary import label, code, direction
 from dashboard.metrics import (line_for, enriched_line, player_table, rolling_rate, split_table, batting_streaks, start_summary,
-                               game_score, similar_players, SIMILAR_KEYS)
-from dashboard.ui import (plain, pretty, field_name, without_internals, hero, section, identity, stat_cards, facts_row, league_delta,
+                               game_score, similar_players, percentile_rank, SIMILAR_KEYS)
+from dashboard.ui import (plain, pretty, field_name, without_internals, hero, section, profile_hero, stat_cards, league_delta,
                           chart, fmt, sample_note, metric_help, stat_sheet, download_button, news_list, key_facts, card_name,
-                          metric_columns, jump_to_player)
+                          player_grid, player_labels)
 
 ctx = st.session_state["_context"]
 arriving = st.session_state.pop("_goto_player", None)
@@ -23,7 +23,7 @@ if arriving:
     st.session_state[f"player_position_{target_kind}"] = "All"
 else:
     target = None
-hero("Player lab", "Game log, trend, splits and peer comparison for one player.")
+hero("Player lab", "One player: numbers, scouting grades, growth and every game.")
 context_note(ctx)
 st.session_state.setdefault("player_kind", "Batting")
 mode = st.segmented_control("Player group", ["Batting", "Pitching"], key="player_kind")
@@ -32,7 +32,9 @@ src = ctx.batting if kind == "batting" else ctx.pitching
 if src.empty:
     st.info("No appearances in this group for these dates.")
     st.stop()
-controls = st.columns([1.4, 1, 1], gap="medium")
+pick_col, narrow_col = st.columns([1.4, 2], gap="medium", vertical_alignment="bottom")
+with narrow_col:
+    controls = [None, *st.expander("Narrow the list by team or position").columns(2, gap="medium")]
 team_labels = dict(src[["team_id", "team_name"]].drop_duplicates("team_id").itertuples(index=False, name=None))
 with controls[1]:
     selected_team = st.selectbox("Team", [None, *sorted(team_labels, key=team_labels.get)], format_func=lambda t: "All teams" if t is None else team_labels[t], key=f"player_team_{kind}")
@@ -53,8 +55,10 @@ if target is not None:
         st.session_state[f"player_pick_{kind}"] = target
     else:
         st.warning("That player is not in the current filters. Widen the sidebar filters to see them.")
-with controls[0]:
-    pid = st.selectbox("Search player", sorted(names, key=names.get), format_func=lambda p: f"{names[p]} · ID {p}", key=f"player_pick_{kind}")
+with pick_col:
+    pick_labels = player_labels(src, kind)
+    pid = st.selectbox("Search player", sorted(names, key=names.get), format_func=pick_labels.get, key=f"player_pick_{kind}",
+                       help="Type a name, a position or a team.")
 pdf = pool[pool["player_id"].eq(pid)].copy()
 latest = pdf.iloc[-1]
 cohort = line_for(src, kind)
@@ -62,13 +66,6 @@ line = enriched_line(pdf, kind, cohort)
 population = player_table(src, kind)
 player_bio = bio.get_bios([pid]).iloc[0].to_dict()
 now = player_bio.get("current_level") or "Unknown"
-identity(names[pid], player_photo_html(pid, 84, "10px"), [
-    ("Latest team", latest["team_name"]), ("Position", latest["player_position"]),
-    ("Played at", f"{LEVEL_LABEL.get(latest['team_level'], latest['team_level'])} · {ctx.league}"),
-    ("In this view", f"{int(line['G'])} game{'s' if int(line['G']) != 1 else ''} · {ctx.period}")],
-    bio.level_chip_html(now, player_bio.get("roster_status")),
-    " · ".join(dict.fromkeys(x for x in (player_bio.get("current_team"), player_bio.get("current_org")) if isinstance(x, str) and x))
-    if now not in ("Unknown", "No team") else "")
 details = []
 if pd.notna(player_bio.get("age")):
     details.append(("Age", f"{int(player_bio['age'])}", ""))
@@ -82,30 +79,40 @@ if player_bio.get("birthplace"):
     details.append(("Born in", player_bio["birthplace"], ""))
 if player_bio.get("debut_date"):
     details.append(("MLB debut", player_bio["debut_date"], ""))
-if details:
-    facts_row(details)
-else:
-    st.caption("No MLB Stats API record for this player ID.")
-st.caption("Level and bio come from the MLB Stats API, not from the game logs.")
+profile_hero(names[pid], player_photo_html(pid, 96, "22px"),
+             [latest["team_name"], latest["player_position"], f"{LEVEL_LABEL.get(latest['team_level'], latest['team_level'])} · {ctx.league}"],
+             logo_html=team_logo_html(latest["team_id"], 22), now_html=bio.level_chip_html(now, player_bio.get("roster_status")),
+             now_sub=" · ".join(dict.fromkeys(x for x in (player_bio.get("current_team"), player_bio.get("current_org")) if isinstance(x, str) and x))
+             if now not in ("Unknown", "No team") else "",
+             view=f"{int(line['G'])} game{'s' if int(line['G']) != 1 else ''} in view · {ctx.period}", bio=details)
+st.caption("Today's level and the bio come from the MLB Stats API, not from the game logs."
+           if details else "No MLB Stats API record for this player ID.")
 path = (pdf.groupby(["season", "team_level", "team_name"], sort=True)["game_pk"].nunique().rename("Games").reset_index()
         .rename(columns={"season": "Season", "team_level": "Level", "team_name": "Team"}))
 sample_note(line, kind)
 headline = ["OPS", "OBP", "ISO", "K_pct"] if kind == "batting" else ["ERA", "WHIP", "K_BB_pct", "IP"]
-stat_cards([{"label": card_name(k), "value": fmt(line[k], k),
-             "delta": league_delta(line.get(k), cohort.get(k), k, kind),
-             "sub": f"League {fmt(cohort.get(k), k)}" if k != "IP" else "5.2 means 5 innings and 2 outs"} for k in headline])
+sample_key = "PA" if kind == "batting" else "IP"
+floor = 0 if ctx.source == "Included sample" else 100 if kind == "batting" else 20
+regulars = population[population[sample_key].ge(floor)]
+cards = [{"label": card_name(k), "value": fmt(line[k], k),
+          "delta": league_delta(line.get(k), cohort.get(k), k, kind),
+          "sub": f"League {fmt(cohort.get(k), k)}" if k != "IP" else "5.2 means 5 innings and 2 outs",
+          "rank": None if k == "IP" else percentile_rank(regulars.get(k, pd.Series(dtype=float)), line.get(k), direction(k, kind) == "Lower")}
+         for k in headline]
+stat_cards(cards)
+if any(pd.notna(c["rank"]) for c in cards):  # under five peers there is no rank to draw
+    st.caption(f"Rank bars compare with the {len(regulars):,} players at {fmt(floor, sample_key)}+ {'plate appearances' if kind == 'batting' else 'innings'} in this view.")
 metric_help(headline, kind)
 
-tabs = st.tabs(["Performance", "Game log", "Scouting", "Growth", "Breakdowns", "Compare", "News", "All metrics & report"])
+tabs = st.tabs(["Overview", "Scouting", "Growth", "Games", "Compare", "More"])
 with tabs[0]:
     a, b = st.columns([1.5, 1], gap="large")
     with a:
         section("Trend", "Each point is recalculated from the last N appearances.")
         opts = ["OPS", "OBP", "ISO", "K_pct", "wOBA"] if kind == "batting" else ["ERA", "WHIP", "K_BB_pct", "K9", "BB9"]
+        metric = st.pills("Trend metric", opts, format_func=code, selection_mode="single", default=opts[0], key=f"trend_metric_{kind}") or opts[0]
         sub = st.columns([1, 1])
         with sub[0]:
-            metric = st.selectbox("Trend metric", opts, format_func=label, key=f"trend_metric_{kind}")
-        with sub[1]:
             window = st.select_slider("Games in each point", options=[1, 3, 5, 10, 15, 30, "Season"], value=10, key=f"trend_window_{kind}",
                                       help="Season shows the running total after every game.")
         whole = window == "Season"
@@ -160,10 +167,10 @@ with tabs[0]:
         section("How the outs are made", "Share of outs on balls in play: on the ground, in the air, on a line, popped up.")
         chart(charts.out_mix(mix, kind), "player_out_mix")
 
-with tabs[1]:
+with tabs[3]:
     section("Game log", "Doubleheaders are separate games. Pick one below to see every field.")
     counters = {"Hits": "batting_H", "Times on base": "_on_base", "Total bases": "batting_TB", "Strikeouts": "batting_SO", "Home runs": "batting_HR"} if kind == "batting" else {"Game score": "_game_score", "Strikeouts": "pitching_SO", "Earned runs": "pitching_ER", "Walks": "pitching_BB", "Pitches": "pitching_PI"}
-    selected = st.selectbox("Game-by-game metric", list(counters), key=f"game_metric_{kind}")
+    selected = st.pills("Game-by-game metric", list(counters), selection_mode="single", default=list(counters)[0], key=f"game_metric_{kind}") or list(counters)[0]
     per_game = pdf.assign(_on_base=pdf["batting_H"] + pdf["batting_BB"] + pdf["batting_HBP"]) if kind == "batting" else pdf.assign(_game_score=game_score(pdf))
     chart(charts.game_bars(per_game, counters[selected], selected), "player_games")
     games = pdf.sort_values(["game_date", "game_pk"], ascending=False)
@@ -186,13 +193,13 @@ with tabs[1]:
         st.dataframe(one, width="stretch", column_config={"_index": st.column_config.TextColumn("Field")})
     download_button(without_internals(pdf), f"player_{pid}_{ctx.tag}_{kind}_games.csv", "Download this game log", f"games_export_{kind}")
 
-with tabs[2]:
+with tabs[1]:
     scouting.render(ctx, kind, pid, pdf, src, population, line, player_bio)
 
-with tabs[3]:
+with tabs[2]:
     growth.render(kind, pid, pdf, line, cohort)
 
-with tabs[4]:
+with tabs[3]:
     section("Breakdowns", "The same stats split by month, home or away, team or role.")
     with st.expander(f"Where this player appeared in the selected data · {len(path)} stop(s)"):
         st.dataframe(path, hide_index=True, width="stretch")
@@ -201,7 +208,7 @@ with tabs[4]:
         split_options = {"Season": "season", **split_options}
     if kind == "pitching":
         split_options["Starter / reliever"] = "role"
-    split_name = st.selectbox("Break down by", list(split_options), key=f"split_by_{kind}")
+    split_name = st.pills("Break down by", list(split_options), selection_mode="single", default=list(split_options)[0], key=f"split_by_{kind}") or list(split_options)[0]
     key = split_options[split_name]
     if key in pdf:
         splits = split_table(pdf, kind, key)
@@ -213,14 +220,13 @@ with tabs[4]:
         st.info("This data has no such split.")
     st.caption("Widen the season range in the sidebar to split by season." if not ctx.multi_season else "Splits cover every selected season.")
 
-with tabs[5]:
+with tabs[4]:
     section("Compare two players", "Any other player in this league and date range.")
     choices = population[~population["player_id"].eq(pid)]
     if choices.empty:
         st.info("No second player in this selection.")
     else:
-        labels = dict(zip(choices["player_id"], choices["Player"] + " · " + choices["Team"]))
-        other = st.selectbox("Compare with", list(labels), format_func=lambda p: f"{labels[p]} · ID {p}", key=f"compare_pick_{kind}")
+        other = st.selectbox("Compare with", choices["player_id"].tolist(), format_func=pick_labels.get, key=f"compare_pick_{kind}")
         other_df = src[src["player_id"].eq(other)]
         cmp_line = enriched_line(other_df, kind, cohort)
         cmp_name = other_df.iloc[-1]["player_full_name"]
@@ -234,22 +240,13 @@ with tabs[5]:
         comparison = pd.DataFrame({"Metric": [label(k) for k in keys], f"{names[pid]} · {pid}": [fmt(line.get(k),k) for k in keys], f"{cmp_name} · {other}": [fmt(cmp_line.get(k),k) for k in keys]})
         st.dataframe(comparison, hide_index=True, width="stretch")
         download_button(comparison, f"compare_{pid}_{other}.csv", "Download comparison", f"compare_export_{kind}")
-    floor = 0 if ctx.source == "Included sample" else 100 if kind == "batting" else 20
-    twins = similar_players(population[population["PA" if kind == "batting" else "IP"].ge(floor) | population["player_id"].eq(pid)], pid, kind)
+    twins = similar_players(population[population[sample_key].ge(floor) | population["player_id"].eq(pid)], pid, kind)
     if not twins.empty:
         section("Most similar players", f"Closest on {', '.join(code(k) for k in SIMILAR_KEYS[kind])}. Match 100 is identical; 0 is no closer than two typical players.")
-        today = bio.get_bios(twins["player_id"], with_roster=False).set_index("player_id")
-        size = "PA" if kind == "batting" else "IP"
-        table = twins.reindex(columns=["player_id", "Player", "Team", "Match", size, *SIMILAR_KEYS[kind]])
-        for k in (size, *SIMILAR_KEYS[kind]):
-            table[k] = table[k].map(lambda v, k=k: fmt(v, k))
-        table["Match"] = table["Match"].round().astype(int)
-        table.insert(3, "Level now", table["player_id"].map(today["current_level"]))
-        st.dataframe(table, hide_index=True, width="stretch", column_order=[c for c in table.columns if c != "player_id"],
-                     column_config=metric_columns(table.columns, {"Match": st.column_config.ProgressColumn("Match", min_value=0, max_value=100, format="%d")}))
-        jump_to_player(dict(zip(twins["player_id"].astype(int), twins["Player"])), f"similar_jump_{kind}", kind, "Open one of these players")
+        player_grid(twins, kind, f"similar_{kind}_{pid}", peers=regulars,
+                    chips={int(r.player_id): f"<span class='delta'>Match {r.Match:.0f}</span>" for r in twins.itertuples()})
 
-with tabs[6]:
+with tabs[5]:
     section("Recent coverage", f"News search for \"{names[pid]}\", from Google News (ESPN, SB Nation, MiLB.com, local writers).")
     if st.button("Load recent news", key=f"news_lookup_{pid}"):
         with st.spinner("Searching for recent coverage…"):
@@ -259,7 +256,7 @@ with tabs[6]:
     else:
         st.caption("Click the button to search. Rookie-level players often have little coverage.")
 
-with tabs[7]:
+with tabs[5]:
     section("Full metric sheet", "Every metric, including ones with no data. Extra source columns are in the game-log download.")
     sheet = stat_sheet(line, cohort, kind)
     query = st.text_input("Find a metric", placeholder="Try walks, WHIP, power…", key=f"metric_search_{kind}")

@@ -56,6 +56,17 @@ def by_games(frame, games):
     return frame if games == "All" else frame[game_kind(frame) == games]
 
 
+def forget_if_gone(key, options):
+    """Drop a stored choice the options no longer offer, so the widget falls back to its default instead of raising.
+
+    Home.py keeps the sidebar choices as plain session state (see there); unlike widget state, that is not reset when a
+    list changes, for example the leagues after another level is picked.
+    """
+    chosen = st.session_state.get(key)
+    if chosen is not None and any(x not in options for x in (chosen if isinstance(chosen, list) else [chosen])):
+        del st.session_state[key]
+
+
 def load_context():
     with st.sidebar:
         st.markdown("### Filters")
@@ -85,19 +96,23 @@ def load_context():
             seasons = sorted(catalog["season"].dropna().astype(int).unique())
             if len(seasons) > 1:
                 first, last = st.columns(2)
+                forget_if_gone("scope_from", seasons)
                 lo = first.selectbox("From season", seasons, index=len(seasons) - 1, key="scope_from",
                                      help="Set different From and To seasons to cover several years.")
                 later = [x for x in seasons if x >= lo]
+                forget_if_gone("scope_to", later)
                 hi = last.selectbox("To season", later, index=len(later) - 1, key="scope_to")
             else:
                 lo = hi = seasons[0]
                 st.caption(f"Season: {lo} (the only one in this source)")
             in_range = catalog[catalog["season"].astype(int).between(lo, hi)]
             levels = in_range.groupby("team_level")["team_id"].nunique().sort_values(ascending=False).index.tolist()
+            forget_if_gone("scope_level", levels)
             level = st.selectbox("Level", levels, format_func=lambda x: LEVEL_LABEL.get(x, x), key="scope_level")
             level_catalog = in_range[in_range["team_level"].eq(level)]
             leagues = level_catalog.sort_values("season")[["league_id", "league_name"]].drop_duplicates("league_id", keep="last").sort_values("league_name")
             names = dict(zip(leagues["league_id"].astype(int), leagues["league_name"]))
+            forget_if_gone("scope_league", list(names))
             lid = st.selectbox("League", list(names), format_func=names.get, key="scope_league")
             chosen = level_catalog[level_catalog["league_id"].astype(int).eq(lid)]
             try:
@@ -122,8 +137,9 @@ def load_context():
                 batting, pitching = by_games(batting, games), by_games(pitching, games)
             pool = "Everyone who played"
             here = bio.DATA_LEVEL.get(level, LEVEL_LABEL.get(level, level))
-            choice = st.selectbox("Players", ["Everyone who played", f"Still at {here} today", "Moved up to a higher level", "Pick current levels…"],
-                                  key="scope_pool", help="Based on each player's team today (MLB Stats API).")
+            pools = ["Everyone who played", f"Still at {here} today", "Moved up to a higher level", "Pick current levels…"]
+            forget_if_gone("scope_pool", pools)
+            choice = st.selectbox("Players", pools, key="scope_pool", help="Based on each player's team today (MLB Stats API).")
             if choice != "Everyone who played":
                 everyone = pd.concat([batting["player_id"], pitching["player_id"]]).dropna().astype(int).unique()
                 with st.spinner("Checking where players are today…"):
@@ -134,7 +150,9 @@ def load_context():
                 else:
                     picked = ()
                     if choice.startswith("Pick"):
-                        picked = st.multiselect("Current level", [x for x in bio.LEVEL_ORDER if x != "Unknown"], default=[here], key="scope_pool_levels")
+                        current = [x for x in bio.LEVEL_ORDER if x != "Unknown"]
+                        forget_if_gone("scope_pool_levels", current)
+                        picked = st.multiselect("Current level", current, default=[here], key="scope_pool_levels")
                     mode = "same" if choice.startswith("Still") else "up" if choice.startswith("Moved") else "pick"
                     keep = bio.pool_ids(bios, mode, here, picked)
                     batting, pitching = batting[batting["player_id"].isin(keep)], pitching[pitching["player_id"].isin(keep)]
@@ -147,8 +165,10 @@ def load_context():
                 st.stop()
             start, end = dates.min().date(), dates.max().date()
             with st.expander("Exact dates", expanded=False):
+                # The key carries the range on offer: Home.py keeps a picked range across pages, and one kept from another
+                # range (other games, fresh data) would hide games or fall outside the limits.
                 selected = st.date_input("Game dates", (start, end), min_value=start, max_value=end,
-                                         key=f"dates_{source}_{location}_{lo}_{hi}_{level}_{lid}",
+                                         key=f"dates_{source}_{location}_{lo}_{hi}_{level}_{lid}_{start}_{end}",
                                          help="Defaults to every game in the chosen seasons.")
                 if isinstance(selected, tuple) and len(selected) == 2:
                     start, end = selected

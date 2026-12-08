@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.3 — Dashboard: player cards and a simpler layout
+
+- Players are cards (photo, team, the big number, a season trend line, three measures with rank bars) on Overview, the team roster and the similar-players list. A card opens that player's page.
+- Overview opens on a Players tab with a name search across everyone and a "Rank by" strip; the full table sits in an expander. Charts moved to their own tab.
+- Player page: a header card (photo, club, today's level, bio), rank bars on the headline numbers, and six tabs instead of nine (Games and More gather the smaller ones).
+- Pick lists are restyled (white rounded sheet, highlighted row) and player choices read "Name · position · team" instead of an ID. The roster's "Where they are today" filter is a row of chips.
+- Phone layout: one card per row, choice strips scroll sideways, no wrapped labels at 375 px.
+- Fixed: opening a player from another page reset the sidebar filters to their defaults. Sidebar choices now carry across pages; a choice a list no longer offers falls back to the default.
+
 ## 2.2 — Pitch by pitch, fielding, scouting tab
 
 - Added the `pitches` table: one row per pitch from the game feed, with speed, location, spin, break, release point, exit speed, launch angle, hit location, the count, the base state, the score and the plate-appearance result. Tracking columns are null where the park has none (see the README).

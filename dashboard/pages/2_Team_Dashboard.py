@@ -9,7 +9,7 @@ from dashboard.context import context_note
 from dashboard.data_loader import POSITION_ORDER, LEVEL_LABEL
 from dashboard.metrics import (line_for, enriched_line, player_table, game_results, split_table, record_splits, standings_path,
                                expected_win_pct)
-from dashboard.ui import (pretty, jump_to_player, hero, identity, section, stat_cards, league_delta, chart, fmt,
+from dashboard.ui import (pretty, player_grid, hero, identity, section, stat_cards, league_delta, chart, fmt,
                           download_button, stat_sheet, news_list, metric_columns, ACCENT, BAD, MUTED)
 
 ctx = st.session_state["_context"]
@@ -95,7 +95,7 @@ with tabs[0]:
         chart(charts.load_bars(hitters, "PA", "OPS", bc.get("OPS"), "batting"), "team_load_batting")
 
 with tabs[1]:
-    section("Roster", "Everyone who played for this club in the selected games. Level now shows where they are today.")
+    section("Roster", "Everyone who played for this club in the selected games. Tap a card to open that player; the chip is where he plays today.")
     group = st.segmented_control("Roster group", ["Batters", "Pitchers"], default="Batters", key="team_roster_kind")
     kind = "pitching" if group == "Pitchers" else "batting"
     rows = player_table(pteam if kind == "pitching" else bteam, kind)
@@ -110,8 +110,8 @@ with tabs[1]:
         rows = rows.assign(Now=rows["player_id"].map(now["current_level"]), Org=rows["player_id"].map(now["current_org"]),
                            Age=rows["player_id"].map(now["age"]))
         present = [x for x in bio.LEVEL_ORDER if x in set(rows["Now"])]
-        wanted = st.multiselect("Where they are today", present, default=present, key=f"team_roster_now_{tid}_{kind}",
-                                help="Current level from the MLB Stats API. Remove a level to hide those players.")
+        wanted = st.pills("Where they are today", present, selection_mode="multi", default=present, key=f"team_roster_now_{tid}_{kind}",
+                          help="Current level from the MLB Stats API. Tap a level to hide or show those players.")
         rows = rows[rows["Now"].isin(wanted)]
         cols = ["player_id","Player","Now","Org","Age","Position","G","PA","AVG","OBP","SLG","OPS","HR","BB_pct","K_pct"] if kind == "batting" else ["player_id","Player","Now","Org","Age","Role","G","GS","IP","ERA","WHIP","K9","BB9","K_BB_pct"]
         shown=rows.reindex(columns=cols).copy()
@@ -120,12 +120,13 @@ with tabs[1]:
             if key not in ("Player","Position","Role","Photo","player_id","Now","Org"):
                 shown[key]=shown[key].map(lambda v,k=key:fmt(v,k))
         shown = shown.rename(columns={"Now": "Level now"})
-        st.dataframe(shown, hide_index=True, width="stretch", height=400,
-                     column_order=[c for c in shown.columns if c != "player_id"],
-                     column_config=metric_columns(shown.columns, {"Photo": st.column_config.ImageColumn("", width="small"),
-                                                                  "Org": st.column_config.Column("Org", help="Parent club today")}))
-        jump_to_player({int(p): n for p, n in zip(rows["player_id"], rows["Player"])},
-                       f"team_jump_{tid}_{kind}", kind, "Open one of these players")
+        player_grid(rows.sort_values("PA" if kind == "batting" else "IP", ascending=False), kind, f"team_{tid}_{kind}",
+                    chips={int(p): bio.level_chip_html(level) for p, level in zip(rows["player_id"], rows["Now"])})
+        with st.expander(f"Full roster table · {len(shown)} players"):
+            st.dataframe(shown, hide_index=True, width="stretch", height=400,
+                         column_order=[c for c in shown.columns if c != "player_id"],
+                         column_config=metric_columns(shown.columns, {"Photo": st.column_config.ImageColumn("", width="small"),
+                                                                      "Org": st.column_config.Column("Org", help="Parent club today")}))
         st.caption("Level now is the level of the player's team today. \"Other league\" is independent, foreign or winter ball. \"No team\" means no club on file. It does not confirm a release or retirement.")
         download_button(rows,f"team_{tid}_{kind}_roster.csv","Download roster metrics","team_roster_export")
 

@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
+from dashboard.assets import player_photo_html, team_logo_html
 from dashboard.glossary import METRICS, COUNT_NAMES, label, code, definition, keys_for, direction
 from dashboard.metrics import innings_text
 
@@ -57,7 +58,26 @@ p,li { line-height:1.55; }
 [data-testid="stDownloadButton"] button:hover, .stButton button:hover { background:rgba(118,118,128,.2); color:var(--blue-ink); }
 .stButton button[kind="primary"] { background:var(--blue); color:#fff; }
 button:focus-visible, a:focus-visible, input:focus-visible, [role="tab"]:focus-visible { outline:3px solid rgba(0,122,255,.45)!important; outline-offset:2px; }
-[data-testid="stButtonGroup"] { background:var(--fill); border-radius:12px; padding:2px; display:inline-flex; gap:2px; }
+/* dropdown lists: a white sheet floating over the page, each choice a rounded row. Rows keep their 40px: the list is virtual */
+[data-baseweb="popover"] > div:has([data-testid^="stSelectboxVirtualDropdown"]) { background:rgba(255,255,255,.94)!important; -webkit-backdrop-filter:saturate(180%) blur(22px); backdrop-filter:saturate(180%) blur(22px);
+  border-radius:14px!important; padding:6px; margin:4px 0; box-shadow:0 0 0 .5px rgba(0,0,0,.1), 0 14px 38px rgba(0,0,0,.18)!important; }
+[data-baseweb="popover"] > div:has([data-testid^="stSelectboxVirtualDropdown"]) > div, [data-testid^="stSelectboxVirtualDropdown"] { background:transparent!important; border-radius:0!important; }
+[data-testid^="stSelectboxVirtualDropdown"], [data-testid^="stSelectboxVirtualDropdown"] * { font-family:var(--sans)!important; }
+[data-testid="stSelectboxVirtualDropdown"] li { display:flex; align-items:center; border-radius:9px; padding:0 .7rem; font-size:.92rem; color:var(--ink); border-block:1px solid transparent; background-clip:padding-box; transition:background-color .12s; }
+[data-testid="stSelectboxVirtualDropdown"] li > div { flex:1; min-width:0; }
+/* aria-selected follows the pointer and the arrow keys, not the chosen value, so it is the highlight */
+[data-testid="stSelectboxVirtualDropdown"] li:hover, [data-testid="stSelectboxVirtualDropdown"] li[aria-selected="true"] { background-color:var(--blue-soft); color:var(--blue-ink); }
+/* a box you type a name into carries a search glass */
+[class*="st-key-player_pick_"] [data-baseweb="select"] > div, [class*="st-key-compare_pick_"] [data-baseweb="select"] > div, [class*="st-key-overview_find_"] input, .st-key-team_roster_search input {
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%238e8e93' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='8.5' cy='8.5' r='5.5'/%3E%3Cpath d='M13 13l4 4'/%3E%3C/svg%3E")!important;
+  background-repeat:no-repeat!important; background-position:.75rem 50%!important; background-size:1rem!important; padding-left:1.6rem!important; }
+[class*="st-key-overview_find_"] input, .st-key-team_roster_search input { padding-left:2.3rem!important; }
+[data-baseweb="tag"] { border-radius:8px!important; background:var(--blue-soft)!important; color:var(--blue-ink)!important; font-weight:500; }
+[data-baseweb="tag"] [role="presentation"] svg { fill:var(--blue-ink); }
+/* pills and segmented controls: the label above, the choices in one grey strip */
+[data-testid="stButtonGroup"] { display:flex; flex-direction:column; align-items:flex-start; gap:.3rem; max-width:100%; }
+[data-testid="stButtonGroup"] > div { background:var(--fill); border-radius:12px; padding:2px; gap:2px; max-width:100%; }
+[data-testid="stButtonGroup"] label { white-space:nowrap; }
 [data-testid="stButtonGroup"] button { border:0!important; border-radius:10px!important; background:transparent!important; font-weight:500; color:var(--ink); min-height:2rem; }
 [data-testid="stButtonGroup"] button[aria-checked="true"], [data-testid="stButtonGroup"] button[aria-pressed="true"], [data-testid="stButtonGroup"] button[kind$="Active"] { background:#fff!important; box-shadow:0 1px 3px rgba(0,0,0,.14), 0 0 0 .5px rgba(0,0,0,.04); font-weight:600; }
 
@@ -203,6 +223,64 @@ button:focus-visible, a:focus-visible, input:focus-visible, [role="tab"]:focus-v
 .ring b { display:block; font-size:1.55rem; font-weight:700; letter-spacing:-.03em; font-variant-numeric:tabular-nums; line-height:1.15; white-space:nowrap; }
 .ring span { color:var(--faint); font-size:.76rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block; }
 
+/* headline cards: icon tile and rank bar */
+.metric-head { display:flex; align-items:center; gap:.5rem; min-width:0; }
+.metric-ico { flex:0 0 auto; width:1.75rem; height:1.75rem; border-radius:9px; background:var(--blue-soft); color:var(--blue-ink); display:grid; place-items:center; }
+.metric-ico svg { width:1.05rem; height:1.05rem; }
+.rankbar { height:6px; border-radius:3px; background:var(--fill); overflow:hidden; margin-top:.35rem; }
+.rankbar i { display:block; height:100%; border-radius:3px; }
+
+/* player card: the whole card is the button that opens the player */
+[class*="st-key-pcard_"] { position:relative; background:var(--card); border-radius:var(--radius); box-shadow:var(--shadow); padding:.85rem 1rem .9rem; gap:0!important; transition:transform .15s, box-shadow .15s; }
+[class*="st-key-pcard_"]:hover, [class*="st-key-pcard_"]:focus-within { transform:translateY(-2px); box-shadow:0 0 0 .5px rgba(0,0,0,.06), 0 10px 26px rgba(0,0,0,.11); }
+[class*="st-key-pcard_"] [data-testid="stElementContainer"]:has(.stButton) { position:absolute; inset:0; margin:0; width:auto; }
+[class*="st-key-pcard_"] .stButton, [class*="st-key-pcard_"] .stButton button { width:100%; height:100%; }
+[class*="st-key-pcard_"] .stButton button, [class*="st-key-pcard_"] .stButton button:hover { background:transparent!important; border-radius:var(--radius); }
+[class*="st-key-pcard_"] .stButton button * { color:transparent!important; }
+[class*="st-key-pcard_"] [data-testid="stMarkdownContainer"] { margin-bottom:0; }
+.pc-top { display:flex; align-items:center; justify-content:space-between; gap:.5rem; min-height:1.5rem; margin-bottom:.45rem; }
+.pc-rank { min-width:1.5rem; height:1.5rem; padding:0 .4rem; border-radius:999px; background:var(--fill); color:var(--muted); font-size:.76rem; font-weight:700; display:inline-grid; place-items:center; font-variant-numeric:tabular-nums; }
+.pc-rank.r1 { background:#ffe9a8; color:#7a5a00; } .pc-rank.r2 { background:#e5e5ea; color:#3a3a3c; } .pc-rank.r3 { background:#f6d9c2; color:#8a4b12; }
+.pc-who { display:flex; align-items:center; gap:.7rem; min-width:0; }
+.pc-who img { flex:0 0 auto; }
+.pc-who > div { min-width:0; }
+.pc-who b { display:block; font-size:1.02rem; font-weight:700; letter-spacing:-.015em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.pc-who span { display:flex; align-items:center; gap:.3rem; color:var(--muted); font-size:.8rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.pc-who span i { font-style:normal; overflow:hidden; text-overflow:ellipsis; }
+.pc-main { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:end; gap:.9rem; margin:.7rem 0 .6rem; }
+.pc-main small, .pc-stats small { display:block; color:var(--muted); font-size:.72rem; font-weight:500; white-space:nowrap; }
+.pc-main b { display:block; font-size:1.85rem; font-weight:700; letter-spacing:-.04em; line-height:1.05; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.pc-main .spark { height:38px; }
+.pc-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.6rem; border-top:.5px solid var(--line); padding-top:.6rem; }
+.pc-stats b { display:block; font-size:.98rem; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.pc-stats .rankbar { height:4px; margin-top:.3rem; }
+
+/* player header */
+.phero { position:relative; background:var(--card); border-radius:22px; box-shadow:var(--shadow); overflow:hidden; margin:.2rem 0 1rem; }
+.phero-band { height:76px; background:linear-gradient(120deg,#dcecff 0%,#eef0ff 55%,#fff3e0 100%); }
+.phero-body { display:flex; align-items:flex-start; gap:1.1rem; padding:0 1.4rem; margin-top:-38px; }
+.phero-photo { flex:0 0 auto; line-height:0; border-radius:26px; background:var(--card); padding:4px; box-shadow:var(--shadow); }
+.phero-main { min-width:0; flex:1; padding-top:48px; }
+.phero-main h1 { font-size:2.2rem!important; font-weight:700!important; letter-spacing:-.03em!important; line-height:1.1!important; margin:0 0 .3rem!important; padding:0!important; }
+.phero-line { display:flex; align-items:center; flex-wrap:wrap; gap:.3rem .55rem; color:var(--muted); font-size:.92rem; }
+.phero-line b { color:var(--ink); font-weight:600; }
+.phero-line .dot::before { content:'·'; margin-right:.55rem; color:var(--faint); }
+.phero-now { display:flex; align-items:center; flex-wrap:wrap; gap:.35rem .6rem; margin-top:.5rem; font-size:.86rem; color:var(--muted); }
+.phero-bio { display:grid; grid-template-columns:repeat(auto-fit,minmax(118px,1fr)); margin-top:1rem; border-top:.5px solid var(--line); }
+.phero-bio > div { padding:.7rem 1.4rem .8rem; border-right:.5px solid var(--line); min-width:0; }
+.phero-bio > div:last-child { border-right:0; }
+.phero-bio small { display:block; color:var(--muted); font-size:.74rem; font-weight:500; white-space:nowrap; }
+.phero-bio b { display:block; font-size:.98rem; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.phero-bio span { display:block; color:var(--faint); font-size:.76rem; white-space:nowrap; }
+
+@media(max-width:600px){ .phero-band{height:56px;} .phero-body{padding:0 1rem; gap:.8rem; margin-top:-30px;} .phero-photo img{width:72px!important; height:72px!important;}
+  .phero-main{padding-top:38px;} .phero-main h1{font-size:1.5rem!important;} .phero-line{font-size:.84rem;} .phero-line .dot:last-child{flex-basis:100%;} .phero-line .dot:last-child::before{content:none;} .phero-bio{grid-template-columns:repeat(2,minmax(0,1fr));}
+  .phero-bio > div{padding:.6rem 1rem; border-bottom:.5px solid var(--line);} .phero-bio > div:nth-child(2n){border-right:0;}
+  [data-testid="stTabs"] [role="tablist"]{width:100%; scrollbar-width:none;} [data-testid="stTabs"] [role="tab"]{padding:.4rem .75rem;} }
+
+/* phone: a choice strip scrolls sideways instead of wrapping, and a spacer column takes no room */
+@media(max-width:640px){ [data-testid="stButtonGroup"] > div{flex-wrap:nowrap!important; overflow-x:auto; scrollbar-width:none;} [data-testid="stButtonGroup"] button{flex:0 0 auto;}
+  [data-testid="stColumn"]:not(:has([data-testid="stElementContainer"])){display:none;} }
 @media(max-width:900px){ .block-container{padding:4.5rem 1rem 3rem;} .metric-strip{grid-template-columns:repeat(2,minmax(0,1fr));} .metric-cell{padding:.8rem .95rem;} .metric-cell:last-child:nth-child(odd){grid-column:1/-1;} .scope > div{flex:1 1 40%; border-bottom:.5px solid var(--line);} .scope > div:nth-child(n+3){flex-basis:100%;} .rings{grid-template-columns:1fr;} }
 @media(max-width:700px){ .traits{grid-template-columns:1fr;} .grades{grid-template-columns:repeat(2,minmax(0,1fr));} }
 @media(max-width:600px){ .pagehead h1,.identity h1{font-size:1.85rem!important;} .metric-value{font-size:1.55rem;} .identity{align-items:flex-start;gap:.75rem;} .fact{padding:0 .8rem 0 0;border-left:0;flex:1 1 45%;}
@@ -235,24 +313,35 @@ def section(title, subtitle=""):
     st.markdown(f"<div class='section-title'><h2>{e(title)}</h2><p>{e(subtitle)}</p></div>", unsafe_allow_html=True)
 
 
+# Line icons for headline cards, drawn in the accent colour.
+ICONS = {"games": "<path d='M4 6h12v10H4z'/><path d='M4 9h12M7 4v3M13 4v3'/>",
+         "players": "<circle cx='10' cy='7' r='3'/><path d='M4 17c0-3 2.7-5 6-5s6 2 6 5'/>",
+         "teams": "<path d='M10 3l6 2v5c0 3.5-2.5 6-6 7-3.5-1-6-3.5-6-7V5z'/>",
+         "rate": "<path d='M4 14l4-5 3 3 5-7'/><path d='M4 17h12'/>"}
+
+
+def rank_bar(rank):
+    """A thin bar filled to a 0-100 rank among peers, in that rank's colour; empty markup when there is no rank."""
+    if rank is None or pd.isna(rank):
+        return ""
+    return (f"<div class='rankbar' role='img' aria-label='Rank {rank:.0f} of 100 among peers'>"
+            f"<i style='width:{max(rank, 3):.0f}%;background:{rank_color(rank)}'></i></div>")
+
+
 def stat_cards(cards, cols=4):
-    """Headline numbers. Each card: label, value, optional sub and delta (text, tone)."""
+    """Headline numbers. Each card: label, value, optional sub and delta (text, tone), icon (a key of ICONS) and
+    rank (0-100 among peers, drawn as a bar)."""
     items = ""
     for c in cards:
-        value, delta = str(c["value"]), c.get("delta")
+        value, delta, rank = str(c["value"]), c.get("delta"), c.get("rank")
         chip = f"<span class='delta {e(delta[1] or '')}'>{e(delta[0])}</span>" if delta else ""
         note = f"<div class='metric-note'>{e(c['sub'])}</div>" if c.get("sub") else ""
-        items += (f"<div class='metric-cell'><div class='metric-name'>{e(c['label'])}</div>"
-                  f"<div class='metric-value{' txt' if len(value) > 7 else ''}'>{e(value)}</div>{chip}{note}</div>")
+        icon = (f"<span class='metric-ico'><svg viewBox='0 0 20 20' fill='none' stroke='currentColor' stroke-width='1.6' stroke-linecap='round' "
+                f"stroke-linejoin='round' aria-hidden='true'>{ICONS[c['icon']]}</svg></span>") if c.get("icon") else ""
+        bar = rank_bar(rank) + (f"<div class='metric-note'>Rank {rank:.0f} of 100</div>" if rank is not None and pd.notna(rank) else "")
+        items += (f"<div class='metric-cell'><div class='metric-head'>{icon}<div class='metric-name'>{e(c['label'])}</div></div>"
+                  f"<div class='metric-value{' txt' if len(value) > 7 else ''}'>{e(value)}</div>{chip}{note}{bar}</div>")
     st.markdown(f"<div class='metric-strip' style='--n:{cols}'>{items}</div>", unsafe_allow_html=True)
-
-
-def facts_row(items):
-    """Descriptive details (a bio, a scope). Small labels, readable text, never headline numerals."""
-    cells = "".join(f"<div class='fact'><small>{e(k)}</small><span>{e(v)}</span>"
-                    + (f"<span class='sub'>{e(sub)}</span>" if sub else "") + "</div>"
-                    for k, v, sub in items)
-    st.markdown(f"<div class='facts card'>{cells}</div>", unsafe_allow_html=True)
 
 
 def league_delta(value, league, key, kind):
@@ -486,16 +575,94 @@ def open_player(player_id, kind):
     st.switch_page("pages/1_Player_Dashboard.py")
 
 
-def jump_to_player(options, key, kind, label="Open a player"):
-    """A name picker plus button, for opening someone straight from a table."""
-    if not options:
+def player_labels(rows, kind, team=True):
+    """{player_id: 'Name · LF · Team'} from each player's latest game, for a pick list. Two players who read the same get their ID."""
+    spot = "player_position" if kind == "batting" else "role"
+    last = rows.sort_values(["game_date", "game_pk"]).drop_duplicates("player_id", keep="last")
+    parts = zip(last["player_full_name"], last[spot] if spot in last else [None] * len(last), last["team_name"] if team else [None] * len(last))
+    text = pd.Series([" · ".join(str(p) for p in row if pd.notna(p) and p not in ("", "Unknown")) for row in parts], index=last["player_id"])
+    return text.where(~text.duplicated(keep=False), text + " · ID " + text.index.astype(str)).to_dict()
+
+
+def spark_area(values, color=ACCENT, width=120, height=32):
+    """A small filled line for any short series, scaled to its own range; empty markup under two points."""
+    values = [float(v) for v in (values if values is not None else []) if pd.notna(v)]
+    if len(values) < 2:
+        return "<span></span>"
+    low, high = min(values), max(values)
+    scale = (height - 6) / ((high - low) or 1)
+    line = " ".join(f"{i * width / (len(values) - 1):.1f},{height - 3 - (v - low) * scale:.1f}" for i, v in enumerate(values))
+    return (f"<svg class='spark' viewBox='0 0 {width} {height}' preserveAspectRatio='none' aria-hidden='true'>"
+            f"<polygon points='0,{height} {line} {width},{height}' fill='{color}' opacity='.12'/>"
+            f"<polyline points='{line}' fill='none' stroke='{color}' stroke-width='2' stroke-linejoin='round' vector-effect='non-scaling-stroke'/></svg>")
+
+
+def peer_ranks(peers, keys, kind):
+    """0-100 rank of every player on each measure, 100 always the good end: {key: Series indexed by player_id}."""
+    out, table = {}, peers.set_index("player_id")
+    for key in keys:
+        if key in table:
+            pct = table[key].rank(pct=True) * 100
+            out[key] = 100 - pct if direction(key, kind) == "Lower" else pct
+    return out
+
+
+# What a player card shows: the big number, then three small ones with rank bars.
+CARD_STATS = {"batting": ("OPS", ("AVG", "HR", "K_pct")), "pitching": ("ERA", ("WHIP", "K9", "K_BB_pct"))}
+
+
+def player_grid(table, kind, key, chips=None, paths=None, peers=None, ranked=False, big=None, step=12):
+    """Player cards, three to a row and `step` at a time. The whole card is a button that opens that player's page.
+
+    `table` is `player_table` rows in the order to show. `chips` maps a player ID to trusted markup for the card's corner and
+    `paths` to the values of its small trend line. Rank bars compare with `peers` (default: the table itself). `big` puts
+    another measure in the large slot (the one the list is ranked by).
+    """
+    if table.empty:
         return
-    picker, go, _ = st.columns([2, 1, 1], gap="medium", vertical_alignment="bottom")
-    with picker:
-        chosen = st.selectbox(label, list(options), format_func=options.get, key=key)
-    with go:
-        if st.button("Open player page", key=key + "_go", width="stretch", type="primary"):
-            open_player(chosen, kind)
+    trend, minis = CARD_STATS[kind]
+    big = big or trend
+    minis = tuple(trend if k == big else k for k in minis)
+    ranks = peer_ranks(table if peers is None else peers, minis, kind)
+    shown = st.session_state.get(f"{key}_n", step)
+    rows = table.head(shown).to_dict("records")
+    for at in range(0, len(rows), 3):
+        for column, (place, r) in zip(st.columns(3, gap="medium"), enumerate(rows[at:at + 3], at + 1)):
+            pid = int(r["player_id"])
+            sample = f"{fmt(r.get('PA'), 'PA')} PA" if kind == "batting" else f"{fmt(r.get('IP'), 'IP')} IP"
+            logo = team_logo_html(r["team_id"], 16) if pd.notna(r.get("team_id")) else ""
+            stats = "".join(f"<div><small>{e(code(k))}</small><b>{e(fmt(r.get(k), k))}</b>{rank_bar(ranks[k].get(pid) if k in ranks else None)}</div>"
+                            for k in minis)
+            line = spark_area(paths.get(pid)) if paths is not None else ""
+            path = f"<small>{e(code(trend))} this season</small>{line}" if line.startswith("<svg") else ""
+            badge = f"<span class='pc-rank {'r%d' % place if place <= 3 else ''}'>{place}</span>" if ranked else "<span></span>"
+            card = (f"<div class='pc-top'>{badge}{(chips or {}).get(pid, '')}</div>"
+                    f"<div class='pc-who'>{player_photo_html(pid, 52)}<div><b>{e(r['Player'])}</b>"
+                    f"<span>{logo}<i>{e(r.get('Team') or '')} · {e(sample)}</i></span></div></div>"
+                    f"<div class='pc-main'><div><small>{e(card_name(big))}</small><b>{e(fmt(r.get(big), big))}</b></div>"
+                    f"<div>{path}</div></div><div class='pc-stats'>{stats}</div>")
+            with column, st.container(key=f"pcard_{key}_{pid}"):
+                st.markdown(card, unsafe_allow_html=True)
+                if st.button(f"Open {r['Player']}", key=f"open_{key}_{pid}"):
+                    open_player(pid, kind)
+    rest = len(table) - shown
+    if rest > 0 and st.button(f"Show {min(step, rest)} more", key=f"{key}_more"):
+        st.session_state[f"{key}_n"] = shown + step
+        st.rerun()
+
+
+def profile_hero(name, photo_html, line, logo_html="", now_html="", now_sub="", view="", bio=()):
+    """Player header card: photo over a soft band, the name, where he plays, where he is today, then bio cells.
+
+    `photo_html`, `logo_html` and `now_html` are trusted markup. `line` is plain parts, the first in bold. `bio` is (label, value, sub).
+    """
+    parts = "".join(f"<b>{e(p)}</b>" if i == 0 else f"<span class='dot'>{e(p)}</span>" for i, p in enumerate(x for x in line if x and x != "Unknown"))
+    now = "".join(f"<span>{e(x)}</span>" for x in (now_sub, view) if x)
+    cells = "".join(f"<div><small>{e(k)}</small><b title='{e(v)}'>{e(v)}</b>" + (f"<span>{e(s)}</span>" if s else "") + "</div>" for k, v, s in bio)
+    st.markdown(f"<div class='phero'><div class='phero-band'></div><div class='phero-body'><div class='phero-photo'>{photo_html}</div>"
+                f"<div class='phero-main'><h1>{e(name)}</h1><div class='phero-line'>{logo_html}{parts}</div>"
+                f"<div class='phero-now'>{now_html}{now}</div></div></div>"
+                + (f"<div class='phero-bio'>{cells}</div>" if cells else "<div style='height:1rem'></div>") + "</div>", unsafe_allow_html=True)
 
 
 def chart(fig, key=None, bar=False):

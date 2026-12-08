@@ -36,7 +36,7 @@ def player_photo_html(player_id, size=90, radius="50%") -> str:
     return (
         f"<img src='{url}' onerror=\"this.onerror=null;this.src='{_SILHOUETTE}'\" "
         f"style='width:{size}px;height:{size}px;object-fit:cover;border-radius:{radius};"
-        f"background:#e3ebe0;border:1px solid #d9e1d4;' />"
+        f"background:#e5e5ea;' />"
     )
 
 

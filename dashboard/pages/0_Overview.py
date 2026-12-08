@@ -9,7 +9,7 @@ from dashboard import charts
 from dashboard.glossary import label, code
 from dashboard.metrics import (player_table, line_for, team_table, game_results, standings_path, league_by_month,
                                expected_win_pct, season_path)
-from dashboard.ui import (hero, section, stat_cards, chart, fmt, download_button, jump_to_player, club_cards, key_facts,
+from dashboard.ui import (hero, section, stat_cards, chart, fmt, download_button, player_grid, club_cards, key_facts,
                           metric_columns, rings)
 
 ctx = st.session_state["_context"]
@@ -33,11 +33,11 @@ with floor_col:
 pooled = line_for(src, kind)
 headline = "OPS" if kind == "batting" else "ERA"
 stat_cards([
-    {"label": "Games", "value": f"{both['game_pk'].nunique():,}", "sub": "Unique games on file"},
-    {"label": "Players", "value": f"{src['player_id'].nunique():,}", "sub": "Batters" if kind == "batting" else "Pitchers"},
-    {"label": "Teams", "value": f"{src['team_id'].nunique():,}", "sub": ctx.league},
+    {"label": "Games", "value": f"{both['game_pk'].nunique():,}", "sub": "Unique games on file", "icon": "games"},
+    {"label": "Players", "value": f"{src['player_id'].nunique():,}", "sub": "Batters" if kind == "batting" else "Pitchers", "icon": "players"},
+    {"label": "Teams", "value": f"{src['team_id'].nunique():,}", "sub": ctx.league, "icon": "teams"},
     {"label": f"League {headline}", "value": fmt(pooled[headline], headline),
-     "sub": "On-base plus slugging" if kind == "batting" else "Earned runs per 9"},
+     "sub": "On-base plus slugging" if kind == "batting" else "Earned runs per 9", "icon": "rate"},
 ])
 qualified = players[players[sample_key].ge(minimum)].copy()
 unit = "plate appearances" if kind == "batting" else "innings"
@@ -46,21 +46,54 @@ if qualified.empty and not players.empty:
                f"{fmt(players[sample_key].max(), sample_key)}, so lower the minimum above to see them.")
 metric_options = ["OPS", "OBP", "ISO", "HR", "BB_pct", "K_pct"] if kind == "batting" else ["ERA", "WHIP", "K_BB_pct", "K9", "BB9"]
 games = game_results(ctx.batting, ctx.pitching)
-players_tab, league_tab, teams_tab = st.tabs(["Players", "League picture", "Teams"])
+players_tab, charts_tab, league_tab, teams_tab = st.tabs(["Players", "Charts", "League", "Teams"])
 
 with players_tab:
-    left, right = st.columns([1.65, 1], gap="large")
-    with left:
-        section("Power vs. strikeouts" if kind == "batting" else "FIP vs. strikeouts minus walks", "One dot per player. Bigger, darker dots played more; the lines are the middle.")
-        if not qualified.empty:
-            chart(charts.scatter_field(qualified, kind), "overview_landscape")
-            st.caption("Lower right is best: fewer strikeouts, more power." if kind == "batting" else "Upper right is best: more strikeouts than walks and a lower FIP.")
-    with right:
-        section("League averages", ctx.description)
-        keys = ["AVG", "OBP", "SLG", "OPS", "BB_pct", "K_pct"] if kind == "batting" else ["ERA", "WHIP", "K9", "BB9", "K_pct", "BB_pct"]
-        st.dataframe(pd.DataFrame({"Metric": [label(k) for k in keys], "League": [fmt(pooled[k], k) for k in keys]}), hide_index=True, width="stretch")
+    section("Players", "Tap a card to open that player. The chip is where he plays today.")
+    find_col, sort_col = st.columns([1, 2], gap="medium")
+    with find_col:
+        query = st.text_input("Find a player", placeholder="Type a name", key=f"overview_find_{kind}").strip()
+    with sort_col:
+        sort_key = st.pills("Rank by", metric_options, format_func=code, selection_mode="single", default=metric_options[0],
+                            key=f"overview_sort_{kind}") or metric_options[0]
+    ascending = sort_key in ("ERA", "WHIP", "BB9") or (sort_key == "K_pct" and kind == "batting")
+    ranked = qualified.sort_values(sort_key, ascending=ascending, na_position="last")
+    # A search looks through everyone, so a player under the minimum can still be found.
+    listing = players[players["Player"].str.contains(query, case=False, regex=False, na=False)].sort_values(sample_key, ascending=False) if query else ranked
+    if query and listing.empty:
+        st.info("No player with that name in this league and these dates.")
+    grid_key = f"lead_{kind}"
+    head = listing.head(st.session_state.get(f"{grid_key}_n", 12))
+    now = bio.get_bios(head["player_id"], with_roster=False).set_index("player_id")["current_level"]
+    player_grid(listing, kind, grid_key, chips={int(p): bio.level_chip_html(level) for p, level in now.items()},
+                paths=season_path(src[src["player_id"].isin(head["player_id"])], kind), peers=qualified, ranked=not query, big=sort_key)
+    with st.expander(f"Full table · top {min(len(ranked), 250)}"):
+        cols = ["player_id", "team_id", "Player", "Team", "G", "PA", "AVG", "OBP", "SLG", "OPS", "HR", "BB_pct", "K_pct"] if kind == "batting" else ["player_id", "team_id", "Player", "Team", "G", "IP", "ERA", "WHIP", "K9", "BB9", "K_BB_pct"]
+        shown = ranked.reindex(columns=cols).head(250).copy()
+        for key in shown.columns:
+            if key not in ("Player", "Team", "player_id", "team_id"):
+                shown[key] = shown[key].map(lambda v, k=key: fmt(v, k))
+        shown.insert(0, "#", range(1, len(shown) + 1))
+        shown.insert(1, "Photo", shown["player_id"].map(player_photo_url))
+        shown.insert(4, "Logo", shown["team_id"].map(team_logo_url))
+        lead = ["#", "Photo", "Player", "Logo", "Team"]
+        st.dataframe(shown, hide_index=True, width="stretch", height=460,
+                     column_order=lead + [c for c in shown.columns if c not in (*lead, "player_id", "team_id")],
+                     column_config=metric_columns(shown.columns, {
+                         "Photo": st.column_config.ImageColumn("", width="small"), "Logo": st.column_config.ImageColumn("", width="small"),
+                         "#": st.column_config.NumberColumn(width="small")}))
+        download_button(ranked, f"{ctx.tag}_{ctx.league_id}_{kind}_leaderboard.csv", "Download full leaderboard", "overview_export")
 
-    if not qualified.empty:
+with charts_tab:
+    section("League averages", ctx.description)
+    keys = ["AVG", "OBP", "SLG", "OPS", "BB_pct", "K_pct"] if kind == "batting" else ["ERA", "WHIP", "K9", "BB9", "K_pct", "BB_pct"]
+    key_facts([(label(k), fmt(pooled[k], k)) for k in keys])
+    if qualified.empty:
+        st.info("No player reaches the minimum above, so there is nothing to plot.")
+    else:
+        section("Power vs. strikeouts" if kind == "batting" else "FIP vs. strikeouts minus walks", "One dot per player. Bigger, darker dots played more; the lines are the middle.")
+        chart(charts.scatter_field(qualified, kind), "overview_landscape")
+        st.caption("Lower right is best: fewer strikeouts, more power." if kind == "batting" else "Upper right is best: more strikeouts than walks and a lower FIP.")
         section("Compare any two measures", "Pick one for each axis. Same dots: bigger and darker played more.")
         explore = {"OPS": "OPS", "OBP": "OBP", "SLG": "SLG", "ISO": "ISO", "AVG": "AVG", "BABIP": "BABIP", "K_pct": "K %", "BB_pct": "BB %", "wOBA": "wOBA"} if kind == "batting" \
             else {"ERA": "ERA", "FIP_est": "FIP", "WHIP": "WHIP", "K9": "K/9", "BB9": "BB/9", "HR9": "HR/9", "K_pct": "K %", "BB_pct": "BB %", "K_BB_pct": "K−BB %"}
@@ -76,40 +109,6 @@ with players_tab:
             st.caption("The axis is flipped where lower is better, so up is always the good end." if lower_better else "Up and to the right are higher values.")
         elif ex and ey:
             st.caption("Pick two different measures.")
-
-    section("Player leaderboard", "\"Level now\" is where the player is today.")
-    order_col, size_col, _ = st.columns([1, 1, 2], gap="medium")
-    with order_col:
-        sort_key = st.selectbox("Sort by", metric_options, format_func=label, key=f"overview_sort_{kind}")
-    with size_col:
-        top = st.selectbox("Show", [25, 50, 100, 250], index=1, key=f"overview_top_{kind}", format_func=lambda n: f"Top {n}")
-    ascending = sort_key in ("ERA", "WHIP", "BB9") or (sort_key == "K_pct" and kind == "batting")
-    ranked = qualified.sort_values(sort_key, ascending=ascending, na_position="last")
-    cols = ["player_id", "team_id", "Player", "Team", "G", "PA", "AVG", "OBP", "SLG", "OPS", "HR", "BB_pct", "K_pct"] if kind == "batting" else ["player_id", "team_id", "Player", "Team", "G", "IP", "ERA", "WHIP", "K9", "BB9", "K_BB_pct"]
-    shown = ranked.reindex(columns=cols).head(top).copy()
-    now = bio.get_bios(shown["player_id"], with_roster=False).set_index("player_id")
-    paths = season_path(src[src["player_id"].isin(shown["player_id"])], kind)
-    for key in shown.columns:
-        if key not in ("Player", "Team", "player_id", "team_id"):
-            shown[key] = shown[key].map(lambda v, k=key: fmt(v, k))
-    shown.insert(0, "#", range(1, len(shown) + 1))
-    shown.insert(1, "Photo", shown["player_id"].map(player_photo_url))
-    shown.insert(4, "Logo", shown["team_id"].map(team_logo_url))
-    shown.insert(6, "Level now", shown["player_id"].map(now["current_level"]))
-    shown.insert(7, "Org", shown["player_id"].map(now["current_org"]))
-    shown.insert(8, "Path", shown["player_id"].map(paths))
-    lead = ["#", "Photo", "Player", "Logo", "Team", "Level now", "Org", "Path"]
-    st.dataframe(shown, hide_index=True, width="stretch", height=460,
-                 column_order=lead + [c for c in shown.columns if c not in (*lead, "player_id", "team_id")],
-                 column_config=metric_columns(shown.columns, {
-                     "Photo": st.column_config.ImageColumn("", width="small"), "Logo": st.column_config.ImageColumn("", width="small"),
-                     "#": st.column_config.NumberColumn(width="small"),
-                     "Org": st.column_config.Column("Org", help="Parent club today"),
-                     "Path": st.column_config.LineChartColumn(f"{headline} path", width="small",
-                                                              help=f"{label(headline)} after each game, season to date.")}))
-    jump_to_player({int(r.player_id): f"{i}. {r.Player} · {r.Team}" for i, r in enumerate(shown.itertuples(), 1)},
-                   f"overview_jump_{kind}", kind, "Open one of these players")
-    download_button(ranked, f"{ctx.tag}_{ctx.league_id}_{kind}_leaderboard.csv", "Download full leaderboard", "overview_export")
 
 with league_tab:
     section("Where the league sits", f"Every player with at least {minimum:,} {unit}.")
