@@ -1,5 +1,6 @@
-# The dashboard's styling follows Streamlit's page markup, which changes between releases: keep the release it was checked on.
-streamlit>=1.51,<1.52
+# The dashboard's styling follows Streamlit's page markup, which changes between releases: keep one release.
+# Not 1.51: it needs pyarrow below 22, which has no build for Python 3.14 (the host's Python), so the install fails there.
+streamlit>=1.68,<1.69
 pandas>=2.2,<3
 numpy>=1.26,<3
 plotly>=6,<7
