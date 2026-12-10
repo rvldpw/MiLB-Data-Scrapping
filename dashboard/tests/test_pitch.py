@@ -159,7 +159,7 @@ def test_scouting_tab_renders_pitch_detail_for_a_player(tmp_path, monkeypatch, m
     root = Path(__file__).resolve().parents[1]
     app = AppTest.from_file(str(root / "Home.py"), default_timeout=90)
     app.session_state["data_source"] = "Local dataset"  # picking it in the sidebar would not survive a page switch
-    app.run().switch_page("pages/1_Player_Dashboard.py").run()
+    app.run().switch_page("views/1_Player_Dashboard.py").run()
     if mode == "Pitching":
         app.get("button_group")[0].set_value("Pitching").run()
     assert not app.exception, [x.message for x in app.exception]
@@ -178,7 +178,7 @@ def test_scouting_tab_without_pitch_tables_says_so(tmp_path, monkeypatch):
     root = Path(__file__).resolve().parents[1]
     app = AppTest.from_file(str(root / "Home.py"), default_timeout=90)
     app.session_state["data_source"] = "Local dataset"  # picking it in the sidebar would not survive a page switch
-    app.run().switch_page("pages/1_Player_Dashboard.py").run()
+    app.run().switch_page("views/1_Player_Dashboard.py").run()
     assert not app.exception, [x.message for x in app.exception]
     assert any("No pitch-by-pitch rows" in m.value for m in app.markdown)
 
@@ -191,7 +191,7 @@ def test_scouting_tab_survives_pitch_files_that_hold_none_of_the_games_in_view(t
     root = Path(__file__).resolve().parents[1]
     app = AppTest.from_file(str(root / "Home.py"), default_timeout=90)
     app.session_state["data_source"] = "Local dataset"
-    app.run().switch_page("pages/1_Player_Dashboard.py").run()
+    app.run().switch_page("views/1_Player_Dashboard.py").run()
     assert not app.exception, [x.message for x in app.exception]
     assert any("No pitch-by-pitch rows" in m.value for m in app.markdown)
 

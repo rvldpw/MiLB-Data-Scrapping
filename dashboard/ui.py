@@ -585,7 +585,7 @@ def pretty(df):
 def open_player(player_id, kind):
     """Send the reader to the Player lab with this player already chosen."""
     st.session_state["_goto_player"] = (int(player_id), kind)
-    st.switch_page("pages/1_Player_Dashboard.py")
+    st.switch_page("views/1_Player_Dashboard.py")
 
 
 def player_labels(rows, kind, team=True):

@@ -11,6 +11,7 @@
 - Select boxes, tabs, chosen segments and multi-pick tags are styled for the newer Streamlit markup as well, so 1.68 looks like 1.51 did.
 - Fixed on newer Streamlit: after another level was picked, the League box kept showing the old league's name (the data was already the new league's).
 - Fixed: opening a player from another page reset the sidebar filters to their defaults. Sidebar choices now carry across pages; a choice a list no longer offers falls back to the default.
+- Fixed: a direct link to a page (for example `/Player_Dashboard`) showed `KeyError: '_context'` when it was the first visit after a restart. The page files moved from `dashboard/pages/` to `dashboard/views/`: Streamlit treats a folder named `pages` as its older multipage layout and ran the file without `Home.py`. Links are unchanged.
 
 ## 2.2 — Pitch by pitch, fielding, scouting tab
 

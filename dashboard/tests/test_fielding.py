@@ -78,7 +78,7 @@ def test_scouting_tab_shows_field_and_arm_from_the_fielding_table(tmp_path, monk
     monkeypatch.setenv("MILB_DATA_DIR", str(tmp_path))
     app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "Home.py"), default_timeout=90)
     app.session_state["data_source"] = "Local dataset"
-    app.run().switch_page("pages/1_Player_Dashboard.py").run()
+    app.run().switch_page("views/1_Player_Dashboard.py").run()
     assert not app.exception, [x.message for x in app.exception]
     text = " ".join(m.value for m in app.markdown)
     assert ">Field<" in text and ">Arm<" in text and "not graded at SS" in text and "not enough data" in text

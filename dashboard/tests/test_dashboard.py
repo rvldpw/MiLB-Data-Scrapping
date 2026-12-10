@@ -89,8 +89,12 @@ def test_all_pages_render_sample():
  src[0].set_value('Included sample').run()
  assert not app.exception
  for page in ['1_Player_Dashboard','2_Team_Dashboard','3_Trade_Simulator','4_Metric_Guide']:
-  app.switch_page('pages/'+page+'.py').run()
+  app.switch_page('views/'+page+'.py').run()
   assert not app.exception, [x.message for x in app.exception]
+
+def test_no_pages_folder_so_a_direct_link_runs_home_first():
+ # A cold Streamlit server runs files in `pages/` directly, without Home.py, so they find no context.
+ assert not (Path(__file__).resolve().parents[1]/'pages').exists()
 
 def test_pitching_and_scenario_interactions():
  from streamlit.testing.v1 import AppTest
@@ -98,10 +102,10 @@ def test_pitching_and_scenario_interactions():
  app=AppTest.from_file(str(root/'Home.py'),default_timeout=90).run()
  src=[s for s in app.sidebar.selectbox if s.label=='Source']
  src[0].set_value('Included sample').run()
- app.switch_page('pages/1_Player_Dashboard.py').run()
+ app.switch_page('views/1_Player_Dashboard.py').run()
  app.get('button_group')[0].set_value('Pitching').run()
  assert not app.exception
- app.switch_page('pages/3_Trade_Simulator.py').run()
+ app.switch_page('views/3_Trade_Simulator.py').run()
  ctx=app.session_state['_context']; team_a=[s for s in app.selectbox if s.label=='Team A'][0].value
  assert ' · ID ' not in app.multiselect[0].options[0]
  app.multiselect[0].select(int(ctx.batting.loc[ctx.batting['team_id'].eq(team_a),'player_id'].iloc[0])).run()
@@ -183,14 +187,14 @@ def test_arriving_from_another_page_selects_that_player():
  app.session_state['_goto_player']=(wanted,'batting')
  app.session_state['player_team_batting']=None
  app.session_state['player_position_batting']='All'
- app.switch_page('pages/1_Player_Dashboard.py').run()
+ app.switch_page('views/1_Player_Dashboard.py').run()
  assert not app.exception,[e.message for e in app.exception]
  assert app.selectbox(key='player_pick_batting').value==wanted
 
 def test_a_player_outside_the_filters_warns_instead_of_crashing():
  app=sample_app()
  app.session_state['_goto_player']=(-1,'batting')   # id that cannot be selected
- app.switch_page('pages/1_Player_Dashboard.py').run()
+ app.switch_page('views/1_Player_Dashboard.py').run()
  assert not app.exception,[e.message for e in app.exception]
  assert any('not in the current filters' in w.value for w in app.warning)
 
@@ -296,10 +300,10 @@ def test_a_trend_line_needs_two_points():
 
 def test_team_roster_and_similar_players_are_cards_that_open_a_player():
  app=sample_app()
- app.switch_page('pages/2_Team_Dashboard.py').run()
+ app.switch_page('views/2_Team_Dashboard.py').run()
  assert not app.exception,[e.message for e in app.exception]
  assert any(str(b.key).startswith('open_team_') for b in app.button)
- app.switch_page('pages/1_Player_Dashboard.py').run()
+ app.switch_page('views/1_Player_Dashboard.py').run()
  assert not app.exception,[e.message for e in app.exception]
  assert {'Overview','Scouting','Growth','Games','Compare','More'}<={t.label for t in app.tabs}  # a set: the harness lists nested tabs in a different order on newer Streamlit
  assert any("class='phero'" in m.value for m in app.markdown)

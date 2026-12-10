@@ -9,12 +9,13 @@ from dashboard.ui import inject_mobile_css, footer
 
 st.set_page_config(page_title="Farmboard", page_icon=":material/sports_baseball:", layout="wide", initial_sidebar_state="auto")
 inject_mobile_css()
+# The folder must not be named `pages`: a cold server would then run a linked page directly, without this file.
 page = st.navigation([
-    st.Page("pages/0_Overview.py", title="Overview", icon=":material/grid_view:", default=True),
-    st.Page("pages/1_Player_Dashboard.py", title="Player lab", icon=":material/person_search:"),
-    st.Page("pages/2_Team_Dashboard.py", title="Team room", icon=":material/groups:"),
-    st.Page("pages/3_Trade_Simulator.py", title="Roster scenarios", icon=":material/swap_horiz:"),
-    st.Page("pages/4_Metric_Guide.py", title="Analyst guide", icon=":material/school:"),
+    st.Page("views/0_Overview.py", title="Overview", icon=":material/grid_view:", default=True),
+    st.Page("views/1_Player_Dashboard.py", title="Player lab", icon=":material/person_search:"),
+    st.Page("views/2_Team_Dashboard.py", title="Team room", icon=":material/groups:"),
+    st.Page("views/3_Trade_Simulator.py", title="Roster scenarios", icon=":material/swap_horiz:"),
+    st.Page("views/4_Metric_Guide.py", title="Analyst guide", icon=":material/school:"),
 ], position="top")
 # st.switch_page (a player card opening the Player lab) drops the sidebar's widget state and the filters fall back to
 # their defaults. Writing each value back makes it plain session state, which survives the switch.
